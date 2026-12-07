@@ -9,7 +9,8 @@ Task produces the LatentState input contract:
     reward: (REWARDS, ARMS)
     c_vec:  (REWARDS, CUES, ARMS)
 
-Task owns schedule metadata; agents own their output histories.
+Task owns schedule metadata, including reward centering; agents own
+their output histories.
 """
 from __future__ import annotations
 
@@ -45,6 +46,7 @@ class Task:
         if not isinstance(self.mapping, dict):
             raise ValueError("Sidecar must contain a 'Simulation' mapping.")
         self._validate()
+        self.center = float(self.mapping["center"])
 
     def __len__(self):
         return len(self.events)
@@ -53,7 +55,8 @@ class Task:
     def dimensions(self):
         rewards = self.mapping["reward_columns"]
         cues = self.mapping["cue_columns"]
-        return len(rewards), len(cues[0]), len(rewards[0])
+        arms = len(rewards[0])
+        return len(rewards), len(cues[0]), arms
 
     def _validate(self):
         if not self.events:
@@ -68,6 +71,18 @@ class Task:
         onsets = [float(row["onset"]) for row in self.events]
         if any(b < a for a, b in zip(onsets, onsets[1:])):
             raise ValueError("'onset' must be non-decreasing.")
+
+        # A single reward-centering baseline applies to the whole task.
+        if "center" not in self.mapping:
+            raise ValueError(
+                "Simulation must define 'center' (the task's reward baseline)."
+            )
+        try:
+            center = float(self.mapping["center"])
+        except (TypeError, ValueError) as exc:
+            raise ValueError("Simulation.center must be a numeric scalar.") from exc
+        if not np.isfinite(center):
+            raise ValueError("Simulation.center must be finite.")
 
         rewards = self.mapping.get("reward_columns")
         cues = self.mapping.get("cue_columns")
@@ -136,6 +151,7 @@ class Task:
             "onset": onset,
             "duration": float(row["duration"]),
             "elapsed": None if previous_onset is None else onset - previous_onset,
+            "center": self.center,
             "context_reset": False,
         }
         for key, world_key in (

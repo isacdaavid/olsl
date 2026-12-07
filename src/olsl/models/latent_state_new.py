@@ -50,7 +50,7 @@ from olsl.common.math import SoftMaxChoice
 
 @dataclass
 class Parameters:
-    """Default parameters of the LatentState model.
+    """Model hyperparameters and initialization settings.
     """
 
     # --- dimensions ---
@@ -87,9 +87,6 @@ class Parameters:
 
     chi: int = 5
     """Maximum rumination iterations."""
-
-    center: float = 0.0
-    """Reward baseline subtracted from ``world['reward']``."""
 
     tau: float = 1.0
     """Softmax inverse temperature (consumed by ``SoftMaxChoice``)."""
@@ -308,10 +305,13 @@ class LatentState:
         world.setdefault("ntrials", None)
         world.setdefault("elapsed", None)
         world.setdefault("context_reset", False)
+        center = float(world.get("center", 0.0))
+        if not np.isfinite(center):
+            raise ValueError("world['center'] must be a finite scalar.")
 
         # Inputs
         reward = _as_2d(
-            np.asarray(world["reward"]) - p.center, p.REWARDS, p.ARMS
+            np.asarray(world["reward"]) - center, p.REWARDS, p.ARMS
         )
         c_vec = np.asarray(world["c_vec"], dtype=np.float64)
         expected_cue_shape = (p.REWARDS, p.CUES, p.ARMS)
