@@ -3,13 +3,13 @@
 import numpy as np
 
 
-def SoftMaxChoice(mu: np.ndarray, beta: float) -> tuple[int, np.ndarray]:
+def SoftMaxChoice(mu: np.ndarray, tau: float) -> tuple[int, np.ndarray]:
     """Sample an action according to a softmax choice rule.
 
     Args:
         mu: Expected values. These are flattened to one value per action.
-        beta: Softmax inverse temperature. Larger values make choices more
-            deterministic; beta=0 gives a uniform distribution.
+        tau: Softmax inverse temperature. Larger values make choices more
+            deterministic; tau=0 gives a uniform distribution.
 
     Returns:
         The sampled action index and the action-probability vector.
@@ -18,7 +18,7 @@ def SoftMaxChoice(mu: np.ndarray, beta: float) -> tuple[int, np.ndarray]:
     mu_1d = np.atleast_1d(mu).flatten()
 
     # Numerically stable softmax.
-    z = beta * mu_1d
+    z = tau * mu_1d
     z = z - np.max(z)
     p = np.exp(z)
     p = p / np.sum(p)
