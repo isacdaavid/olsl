@@ -1,0 +1,45 @@
+{
+    "onset": {
+        "Description": "Event onset in seconds from run start.",
+        "Units": "seconds"
+    },
+    "duration": {
+        "Description": "Event duration in seconds.",
+        "Units": "seconds"
+    },
+    "trial_type": {
+        "Description": "Experimental phase or trial category."
+    },
+    "reward": {
+        "Description": "Potential reward for the single available arm."
+    },
+    "A": {
+        "Description": "Presence of cue A."
+    },
+    "B": {
+        "Description": "Presence of cue B."
+    },
+    "C": {
+        "Description": "Presence of cue C."
+    },
+    "D": {
+        "Description": "Presence of cue D."
+    },
+    "Simulation": {
+        "TaskName": "blocking",
+        "Description": "Kamin-style blocking. Trials 1-20 are A+ (single cue reinforced). Trials 21-36 are 8 alternating blocks of AB+ / CD+, where CD+ is filler to maintain context (not part of blocking itself). A acquires strong associative strength during single-cue phase. A's strong prior strength (small prediction error) should block conditioning of B during AB+.",
+        "center": 0.5,
+        "reward_columns": [
+            ["reward"]
+        ],
+        "cue_columns": [
+            [
+                ["A"],
+                ["B"],
+                ["C"],
+                ["D"]
+            ]
+        ],
+        "trial_type_column": "trial_type"
+    }
+}
