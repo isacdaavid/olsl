@@ -1,0 +1,37 @@
+{
+    "onset": {
+        "Description": "Event onset in seconds from run start.",
+        "Units": "seconds"
+    },
+    "duration": {
+        "Description": "Event duration in seconds.",
+        "Units": "seconds"
+    },
+    "trial_type": {
+        "Description": "Experimental phase or trial category."
+    },
+    "reward": {
+        "Description": "Potential reward for the single available arm."
+    },
+    "A": {
+        "Description": "Presence of cue A."
+    },
+    "B": {
+        "Description": "Presence of cue B."
+    },
+    "Simulation": {
+        "TaskName": "conditioned_inhibition",
+        "Description": "Conditioned inhibition. 100 blocks of (A+, ABweak+). A is reinforced alone (reward=1) and with B (reward=0.5). Over 200 trials A predicts reward reliably while B acquires negative strength, its presence signals a lower reward than A alone. B becomes a conditioned inhibitor.",
+        "center": 0.5,
+        "reward_columns": [
+            ["reward"]
+        ],
+        "cue_columns": [
+            [
+                ["A"],
+                ["B"]
+            ]
+        ],
+        "trial_type_column": "trial_type"
+    }
+}
