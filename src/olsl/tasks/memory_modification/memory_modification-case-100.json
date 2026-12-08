@@ -1,0 +1,33 @@
+{
+    "onset": {
+        "Description": "Event onset in seconds from run start.",
+        "Units": "seconds"
+    },
+    "duration": {
+        "Description": "Event duration in seconds; equals the gap to the next event (or to the boundary, for the final trial).",
+        "Units": "seconds"
+    },
+    "trial_type": {
+        "Description": "Experimental phase."
+    },
+    "reward": {
+        "Description": "Potential reward for the single available arm."
+    },
+    "cue": {
+        "Description": "Cue value presented on this trial."
+    },
+    "Simulation": {
+        "TaskName": "memory_modification_case-100",
+        "Description": "Monfils/Schiller memory reconsolidation, case 100. Retrieval-to-extinction gap = 100 time units (outside the reconsolidation window). The large gap drives ContextShift, a new extinction state forms, the acquisition memory survives, and fear returns at test.",
+        "center": 0.5,
+        "reward_columns": [
+            ["reward"]
+        ],
+        "cue_columns": [
+            [
+                ["cue"]
+            ]
+        ],
+        "trial_type_column": "trial_type"
+    }
+}

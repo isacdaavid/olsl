@@ -1,0 +1,33 @@
+{
+    "onset": {
+        "Description": "Event onset in seconds from run start.",
+        "Units": "seconds"
+    },
+    "duration": {
+        "Description": "Event duration in seconds; equals the gap to the next event (or to the boundary, for the final trial).",
+        "Units": "seconds"
+    },
+    "trial_type": {
+        "Description": "Experimental phase."
+    },
+    "reward": {
+        "Description": "Potential reward for the single available arm."
+    },
+    "cue": {
+        "Description": "Cue value presented on this trial."
+    },
+    "Simulation": {
+        "TaskName": "memory_modification_case-1",
+        "Description": "Monfils/Schiller memory reconsolidation, case 1. Retrieval-to-extinction gap = 1 time unit (inside the reconsolidation window). Extinction runs in the same latent state as acquisition, so rumination rewrites the acquisition memory; no return of fear at test. Only the first of the two phase-4 test slots is simulated (matching the source).",
+        "center": 0.5,
+        "reward_columns": [
+            ["reward"]
+        ],
+        "cue_columns": [
+            [
+                ["cue"]
+            ]
+        ],
+        "trial_type_column": "trial_type"
+    }
+}

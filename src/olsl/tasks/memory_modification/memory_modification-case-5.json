@@ -1,0 +1,33 @@
+{
+    "onset": {
+        "Description": "Event onset in seconds from run start.",
+        "Units": "seconds"
+    },
+    "duration": {
+        "Description": "Event duration in seconds; equals the gap to the next event (or to the boundary, for the final trial).",
+        "Units": "seconds"
+    },
+    "trial_type": {
+        "Description": "Experimental phase."
+    },
+    "reward": {
+        "Description": "Potential reward for the single available arm."
+    },
+    "cue": {
+        "Description": "Cue value presented on this trial."
+    },
+    "Simulation": {
+        "TaskName": "memory_modification_case-5",
+        "Description": "Monfils/Schiller memory reconsolidation, case 5. Retrieval-to-extinction gap = 5 time units (inside the reconsolidation window). Same-state extinction; no return of fear at test.",
+        "center": 0.5,
+        "reward_columns": [
+            ["reward"]
+        ],
+        "cue_columns": [
+            [
+                ["cue"]
+            ]
+        ],
+        "trial_type_column": "trial_type"
+    }
+}
