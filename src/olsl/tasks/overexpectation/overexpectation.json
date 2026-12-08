@@ -1,0 +1,37 @@
+{
+    "onset": {
+        "Description": "Event onset in seconds from run start.",
+        "Units": "seconds"
+    },
+    "duration": {
+        "Description": "Event duration in seconds.",
+        "Units": "seconds"
+    },
+    "trial_type": {
+        "Description": "Experimental phase or trial category."
+    },
+    "reward": {
+        "Description": "Potential reward for the single available arm."
+    },
+    "A": {
+        "Description": "Presence of cue A."
+    },
+    "B": {
+        "Description": "Presence of cue B."
+    },
+    "Simulation": {
+        "TaskName": "overexpectation",
+        "Description": "Overexpectation. Trials 1-100 are 50 alternating blocks of A+ and B+ (single-cue reinforced), so A and B each acquire strong associative strength. Trials 101-110 are AB+ compounds; the summed prediction overshoots the actual reward, producing negative prediction error and reducing A and B.",
+        "center": 0.5,
+        "reward_columns": [
+            ["reward"]
+        ],
+        "cue_columns": [
+            [
+                ["A"],
+                ["B"]
+            ]
+        ],
+        "trial_type_column": "trial_type"
+    }
+}
