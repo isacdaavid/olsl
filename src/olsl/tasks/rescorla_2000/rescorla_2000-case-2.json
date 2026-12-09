@@ -1,0 +1,26 @@
+{
+    "onset":       { "Description": "Event onset (task clock).",     "Units": "ticks" },
+    "duration":    { "Description": "Event duration (task clock).",  "Units": "ticks" },
+    "trial_type":  { "Description": "Trial category." },
+    "n_trials":    { "Description": "Trials per block; a block is one independent permutation of the row's random(...) cells." },
+    "n_blocks":    { "Description": "Number of independent blocks this row describes." },
+    "reward":      { "Description": "Potential reward for the single available arm." },
+    "A":           { "Description": "Presence of cue A." },
+    "B":           { "Description": "Presence of cue B." },
+    "C":           { "Description": "Presence of cue C." },
+    "D":           { "Description": "Presence of cue D." },
+    "X":           { "Description": "Presence of cue X." },
+    "Simulation": {
+        "TaskName": "rescorla_2000_case-2",
+        "Description": "Rescorla (2000) Experiment 1B. 100 blocks of 5 (A+, C+, X+, BX-, DX-) in random within-block order; 8 AB- compound trials; 2 blocks of 2 (AD-, BC-) in random within-block order. Phase 2 makes B inhibitory; phase 3 tests transfer to C and D.",
+        "center": 0.5,
+        "seed": 1,
+        "reward_columns": [["reward"]],
+        "cue_columns": [
+            [
+                ["A"], ["B"], ["C"], ["D"], ["X"]
+            ]
+        ],
+        "trial_type_column": "trial_type"
+    }
+}

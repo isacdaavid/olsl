@@ -1,0 +1,4 @@
+onset	duration	trial_type	n_blocks	n_trials	reward	A	B	C	D	X
+0	1	phase_1	100	5	random(1,1,1,0,0)	random(1,0,0,0,0)	random(0,0,0,1,0)	random(0,1,0,0,0)	random(0,0,0,0,1)	random(0,0,1,1,1)
+500	1	phase_2	1	8	1	1	1	0	0	0
+508	1	phase_3	2	2	0	random(1,0)	random(0,1)	random(0,1)	random(1,0)	0
