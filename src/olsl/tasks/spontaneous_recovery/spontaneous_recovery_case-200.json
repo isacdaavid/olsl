@@ -1,0 +1,15 @@
+{
+    "onset":       { "Description": "Event onset in time units from run start.", "Units": "time" },
+    "duration":    { "Description": "Event duration (forward gap to next trial; for the final trial, gap to the implicit end boundary).", "Units": "time" },
+    "trial_type":  { "Description": "Experimental phase." },
+    "reward":      { "Description": "Potential reward for the single available arm." },
+    "cue":         { "Description": "Cue value presented on this trial." },
+    "Simulation": {
+        "TaskName": "spontaneous_recovery_case-200",
+        "Description": "Spontaneous recovery of extinguished responding, case 200 (gap = 199 time units; context change). Acquisition trials 1-20 (cue+, reward=1); extinction trials 21-40 (cue, reward=0); 199-unit silent gap after the last extinction trial; renewal trials 41-50 (cue+, reward=1).",
+        "center": 0.5,
+        "reward_columns": [ ["reward"] ],
+        "cue_columns": [ [ ["cue"] ] ],
+        "trial_type_column": "trial_type"
+    }
+}
