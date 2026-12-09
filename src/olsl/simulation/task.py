@@ -1,8 +1,16 @@
 """Data-driven trial schedules for latent-state learning simulations.
 
-Each TSV row is one trial. The JSON sidecar documents the event columns and
-contains a project-specific Simulation mapping from columns to model arrays.
-The mapping convention is reward_columns[reward][arm] and
+Each TSV row describes one trial by default, or a *block* of trials when
+the reserved ``n_trials`` / ``n_blocks`` columns are present.  Inside a
+block, any non-reserved cell may be written ``random(v1, ..., vk)`` with
+``k = n_trials``: one permutation of the ``k`` values is drawn per block
+and assigned to the block's ``k`` trials.  Non-``random`` cells are held
+constant across the block.  Permutations are driven by
+``Simulation.seed`` in the JSON sidecar (default 1).
+
+The JSON sidecar documents the event columns and contains a
+project-specific Simulation mapping from columns to model arrays.  The
+mapping convention is reward_columns[reward][arm] and
 cue_columns[reward][cue][arm].
 
 Task produces the LatentState input contract:
@@ -16,16 +24,37 @@ from __future__ import annotations
 
 import csv
 import json
+import re
 from pathlib import Path
 from typing import Iterable
 
 import numpy as np
 
 
-class Task:
-    """A deterministic, one-row-per-trial event schedule."""
+_RANDOM_RE = re.compile(r"^\s*random\s*\((.*)\)\s*$", re.IGNORECASE)
+_RESERVED_COLUMNS = frozenset({"n_trials", "n_blocks"})
 
-    def __init__(self, events_file, sidecar_file=None):
+
+def _parse_random(value):
+    """Return the list of cell values if `value` is `random(...)`, else None."""
+    if not isinstance(value, str):
+        return None
+    m = _RANDOM_RE.match(value)
+    if not m:
+        return None
+    return [v.strip() for v in m.group(1).split(",")]
+
+
+class Task:
+    """A deterministic event schedule, with optional block expansion.
+
+    A TSV row with neither ``n_trials``/``n_blocks`` nor any ``random``
+    cell is one trial, exactly as before.  A row with those columns
+    expands to ``n_blocks * n_trials`` trials whose order is either
+    constant (no ``random`` cells) or driven by the sidecar seed.
+    """
+
+    def __init__(self, events_file, sidecar_file=None, seed=None):
         self.events_file = Path(events_file)
         self.sidecar_file = (
             Path(sidecar_file) if sidecar_file is not None
@@ -45,11 +74,17 @@ class Task:
         self.mapping = self.sidecar.get("Simulation")
         if not isinstance(self.mapping, dict):
             raise ValueError("Sidecar must contain a 'Simulation' mapping.")
+        if seed is not None:
+            # Kwarg overrides Simulation.seed, without mutating the sidecar.
+            self.mapping = dict(self.mapping)
+            self.mapping["seed"] = seed
+
         self._validate()
         self.center = float(self.mapping["center"])
+        self._trials = self._expand_trials()
 
     def __len__(self):
-        return len(self.events)
+        return len(self._trials)
 
     @property
     def dimensions(self):
@@ -66,11 +101,38 @@ class Task:
                 raise ValueError(f"Missing required event column {col!r}.")
             if any(row.get(col, "") == "" for row in self.events):
                 raise ValueError(f"{col!r} cannot contain missing values.")
+            for row_index, row in enumerate(self.events, start=1):
+                if _parse_random(row.get(col)) is not None:
+                    raise ValueError(
+                        f"Row {row_index}: column {col!r} cannot use random(...)."
+                    )
         if any(float(row["duration"]) < 0 for row in self.events):
             raise ValueError("'duration' must be non-negative.")
         onsets = [float(row["onset"]) for row in self.events]
         if any(b < a for a, b in zip(onsets, onsets[1:])):
             raise ValueError("'onset' must be non-decreasing.")
+
+        # Optional block-expansion columns must be positive integers.
+        for col in _RESERVED_COLUMNS:
+            if col not in self.event_columns:
+                continue
+            for row_index, row in enumerate(self.events, start=1):
+                if _parse_random(row.get(col)) is not None:
+                    raise ValueError(
+                        f"Row {row_index}: column {col!r} cannot use random(...)."
+                    )
+                try:
+                    value = int(row[col])
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(
+                        f"Row {row_index}: column {col!r} must be a positive "
+                        f"integer; got {row[col]!r}."
+                    ) from exc
+                if value < 1:
+                    raise ValueError(
+                        f"Row {row_index}: column {col!r} must be >= 1; "
+                        f"got {value}."
+                    )
 
         # A single reward-centering baseline applies to the whole task.
         if "center" not in self.mapping:
@@ -116,6 +178,87 @@ class Task:
             if col is not None and col not in self.event_columns:
                 raise ValueError(f"{key} refers to missing column {col!r}.")
 
+    def _expand_trials(self):
+        """Expand block/random specs into one dict per simulated trial.
+
+        - ``n_trials = k`` with a ``random(v1, ..., vk)`` cell: one
+          permutation of those ``k`` values is drawn per block.
+        - Cells that are not ``random(...)`` are held constant.
+        - Onsets: trial ``t`` of block ``b`` sits at
+          ``row_onset + b * n_trials + t``; duration is copied.
+        - Rows without ``n_trials``/``n_blocks`` (i.e. ``k = b = 1``)
+          take a zero-RNG fast path so legacy TSVs are byte-identical.
+        """
+        seed = self.mapping.get("seed", 1)
+        try:
+            seed = int(seed)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(
+                f"Simulation.seed must be an integer; got {seed!r}."
+            ) from exc
+        rng = np.random.default_rng(seed)
+
+        skip = {"onset", "duration"} | _RESERVED_COLUMNS
+        expanded: list[dict] = []
+        for row_index, row in enumerate(self.events, start=1):
+            n_trials = int(row.get("n_trials") or 1)
+            n_blocks = int(row.get("n_blocks") or 1)
+
+            random_cols: dict[str, list[str]] = {}
+            for col, value in row.items():
+                if col in skip:
+                    continue
+                values = _parse_random(value)
+                if values is None:
+                    continue
+                if len(values) != n_trials:
+                    raise ValueError(
+                        f"Row {row_index}: column {col!r} has {len(values)} "
+                        f"random values but n_trials = {n_trials}."
+                    )
+                random_cols[col] = values
+
+            block_onset = float(row["onset"])
+            block_duration = row["duration"]
+
+            if n_trials == 1 and n_blocks == 1:
+                # Zero-RNG fast path; a single random(x) just collapses to x.
+                new_row = dict(row)
+                for col, values in random_cols.items():
+                    new_row[col] = values[0]
+                expanded.append(new_row)
+                continue
+
+            for b in range(n_blocks):
+                # Only consume RNG when a permutation is actually meaningful.
+                perm = (
+                    rng.permutation(n_trials)
+                    if random_cols and n_trials > 1
+                    else None
+                )
+                for t in range(n_trials):
+                    new_row = dict(row)
+                    for col, values in random_cols.items():
+                        new_row[col] = (
+                            values[perm[t]] if perm is not None else values[0]
+                        )
+                    new_row["onset"] = str(block_onset + b * n_trials + t)
+                    new_row["duration"] = block_duration
+                    expanded.append(new_row)
+
+        # Expanded onsets must remain monotone (catches overlapping blocks).
+        prev = -float("inf")
+        for row_index, row in enumerate(expanded, start=1):
+            onset = float(row["onset"])
+            if onset < prev:
+                raise ValueError(
+                    f"Expanded onsets decrease at trial {row_index}: "
+                    f"{prev} -> {onset}."
+                )
+            prev = onset
+
+        return expanded
+
     @staticmethod
     def _numeric(row, column):
         try:
@@ -147,7 +290,7 @@ class Task:
             "reward": reward,
             "c_vec": c_vec,
             "trial": trial,                  # 1-based
-            "ntrials": len(self.events),
+            "ntrials": len(self._trials),
             "onset": onset,
             "duration": float(row["duration"]),
             "elapsed": None if previous_onset is None else onset - previous_onset,
@@ -191,7 +334,7 @@ class Task:
                 )
 
         previous_onset = None
-        for trial, row in enumerate(self.events, start=1):
+        for trial, row in enumerate(self._trials, start=1):
             world = self._make_world(row, trial, previous_onset)
             for agent in agents:
                 # Avoid cross-agent mutation of a shared observation.
