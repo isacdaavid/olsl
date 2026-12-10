@@ -1,0 +1,21 @@
+{
+    "onset":       { "Description": "Event onset in time units from run start.", "Units": "time" },
+    "duration":    { "Description": "Event duration in time units.", "Units": "time" },
+    "trial_type":  { "Description": "Experimental phase or trial category." },
+    "reward":      { "Description": "Potential reward for the single available arm." },
+    "light":       { "Description": "Presence of the light cue." },
+    "tone":        { "Description": "Presence of the tone cue." },
+    "Simulation": {
+        "TaskName": "wilson_boumphrey_pearce_case-E",
+        "Description": "Wilson, Boumphrey & Pearce (1992), experimental group. Phase 1 (trials 1-10): 5 alternating blocks of light+tone+ / light+tone-. Phase 2 (trials 11-50): 20 alternating blocks of light+tone+ / light-. Phase 3 (trials 51-60): light+ alone. The light becomes a less accurate predictor during phase 2, which on the Pearce-Hall account keeps its associability high; at phase 3 it should acquire strength faster than in the control group.",
+        "center": 0.5,
+        "reward_columns": [ ["reward"] ],
+        "cue_columns": [
+            [
+                ["light"],
+                ["tone"]
+            ]
+        ],
+        "trial_type_column": "trial_type"
+    }
+}
