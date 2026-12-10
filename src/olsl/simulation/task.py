@@ -326,8 +326,12 @@ class Task:
             p = getattr(agent, "par", None)
             if p is None:
                 raise TypeError(f"Agent {i} has no 'par' parameter object.")
-            actual = (p.REWARDS, p.CUES, p.ARMS)
-            if actual != expected:
+            actual = (
+                getattr(p, "REWARDS", None),
+                getattr(p, "CUES", None),
+                getattr(p, "ARMS", None),
+            )
+            if all(v is not None for v in actual) and actual != expected:
                 raise ValueError(
                     f"Agent {i} dimensions {actual} do not match task "
                     f"dimensions {expected} (REWARDS, CUES, ARMS)."

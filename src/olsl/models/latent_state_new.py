@@ -34,8 +34,18 @@ Per-trial record
 Here ``L_t`` is the number of latent states represented at history slot ``t``.
 The cue representation supplied by the task is shared across latent states:
 ``world['c_vec']`` has shape ``(REWARDS, CUES, ARMS)``.
+
+Lazy initialization
+    ``Parameters.REWARDS``, ``Parameters.CUES`` and ``Parameters.ARMS``
+    default to ``None``. In that case the agent does *not* build its
+    histories at construction time; it waits for the first ``update()``
+    call and infers the dimensions from ``world['c_vec'].shape``. This lets
+    the same agent be dropped into tasks with different cue/reward/arm
+    counts without reconfiguring it. If any of those values are preset,
+    they act as assertions against what the task reports.
 """
 
+import dataclasses
 from dataclasses import dataclass
 from typing import Optional
 
@@ -53,15 +63,15 @@ class Parameters:
     """Model hyperparameters and initialization settings.
     """
 
-    # --- dimensions ---
-    REWARDS: int = 1
-    """Number of reward dimensions."""
+    # --- dimensions (None = infer from the first observation) ---
+    REWARDS: Optional[int] = None
+    """Number of reward dimensions. If ``None``, inferred from the task."""
 
-    CUES: int = 1
-    """Number of cues."""
+    CUES: Optional[int] = None
+    """Number of cues. If ``None``, inferred from the task."""
 
-    ARMS: int = 1
-    """Number of arms / actions."""
+    ARMS: Optional[int] = None
+    """Number of arms / actions. If ``None``, inferred from the task."""
 
     # --- learning dynamics ---
     alpha0: float = 0.05
@@ -93,7 +103,10 @@ class Parameters:
 
     # --- optional initialization overrides ---
     V0: Optional[np.ndarray] = None
-    """Initial associative strengths, shape ``(REWARDS, CUES, L_0)``."""
+    """Initial associative strengths, shape ``(REWARDS, CUES, L_0)``.
+
+    If provided with ``REWARDS``/``CUES`` unset, those dimensions are
+    inferred from ``V0.shape``."""
 
     lsb0: Optional[np.ndarray] = None
     """Initial beliefs over ``L_0`` states, shape ``(L_0,)``.
@@ -104,7 +117,9 @@ class Parameters:
     """
 
     init: Optional[dict] = None
-    """Full saved agent state to restore into the initial history slot."""
+    """Full saved agent state to restore into the initial history slot.
+
+    If provided, ``REWARDS`` and ``CUES`` are inferred from ``init['V'].shape``."""
 
 
 # ---------------------------------------------------------------------------
@@ -147,12 +162,21 @@ class LatentState:
     ``self.step`` indexes the last completed trial; the next call to
     :meth:`update` appends slot ``self.step + 1``.
 
+    The agent is *lazily initialized*: if ``Parameters.REWARDS``,
+    ``Parameters.CUES`` and ``Parameters.ARMS`` are all left at ``None``,
+    construction records no histories and ``step == -1``. The first
+    :meth:`update` call fills in the dimensions from ``world['c_vec'].shape``
+    and builds the histories.
+
     Args:
-        parameters: Hyperparameters. If ``None``, defaults are used.
+        parameters: Hyperparameters. If ``None``, defaults are used. The
+            input dataclass is shallow-copied; inferred dimensions are
+            written to the copy, not to the caller's object.
 
     Attributes:
         par: The :class:`Parameters` instance in use.
-        step: Index of the last completed trial (``0`` = initial state).
+        step: Index of the last completed trial (``0`` = initial state,
+            ``-1`` = not yet initialized).
         V, B, lsb, expected_reward: Per-trial array histories.
         sigmasq, q, arm: Per-trial scalar histories.
         reward, expected_reward_0: Per-trial array histories.
@@ -161,7 +185,10 @@ class LatentState:
     """
 
     def __init__(self, parameters: Optional[Parameters] = None) -> None:
-        self.par: Parameters = parameters or Parameters()
+        self.par: Parameters = (
+            dataclasses.replace(parameters) if parameters is not None
+            else Parameters()
+        )
 
         # Every model variable uses an append-only full-history list.
         self.V: list[np.ndarray] = []
@@ -174,8 +201,15 @@ class LatentState:
         self.expected_reward_0: list[np.ndarray] = []
         self.expected_reward: list[np.ndarray] = []
 
-        self.step: int = 0
-        self._initialize_history()
+        self.step: int = -1
+        self._initialized: bool = False
+        self._try_initialize()
+
+
+    @property
+    def configured(self) -> bool:
+        """Whether the histories have been built (dimensions are known)."""
+        return self._initialized
 
 
     @property
@@ -184,6 +218,69 @@ class LatentState:
         return [len(beliefs) for beliefs in self.lsb]
 
     # -- initialization -------------------------------------------------
+
+
+    def _set_dimension(self, name: str, value: int) -> None:
+        """Record an inferred dimension, validating against any preset value."""
+        current = getattr(self.par, name)
+        if current is None:
+            setattr(self.par, name, int(value))
+        elif int(current) != int(value):
+            raise ValueError(
+                f"Parameters.{name}={current!r} conflicts with inferred "
+                f"value {value!r}."
+            )
+
+
+    def _try_initialize(self) -> None:
+        """Initialize histories if all dimensions are already resolvable.
+
+        Dimensions can come from the caller-set ``REWARDS``/``CUES``/``ARMS``
+        directly, or be inferred from ``init['V']`` / ``V0``. If any
+        dimension is still unknown, initialization is deferred until the
+        first :meth:`update` call.
+        """
+        p = self.par
+
+        if p.init is not None:
+            init_V = np.asarray(p.init["V"])
+            if init_V.ndim != 3:
+                raise ValueError(
+                    f"init['V'] must have shape (REWARDS, CUES, L); "
+                    f"got shape {init_V.shape}."
+                )
+            self._set_dimension("REWARDS", init_V.shape[0])
+            self._set_dimension("CUES", init_V.shape[1])
+
+        if p.V0 is not None:
+            V0_arr = np.asarray(p.V0)
+            if V0_arr.ndim != 3:
+                raise ValueError(
+                    f"V0 must have shape (REWARDS, CUES, L_0); "
+                    f"got shape {V0_arr.shape}."
+                )
+            self._set_dimension("REWARDS", V0_arr.shape[0])
+            self._set_dimension("CUES", V0_arr.shape[1])
+
+        if p.REWARDS is None or p.CUES is None or p.ARMS is None:
+            return  # defer; will be resolved on the first update()
+
+        self._initialize_history()
+        self.step = 0
+
+
+    def _infer_dimensions_from_world(self, world: dict) -> None:
+        """Fill in any still-unknown dimensions from the first observation."""
+        c_vec = np.asarray(world["c_vec"])
+        if c_vec.ndim != 3:
+            raise ValueError(
+                f"world['c_vec'] must have shape (REWARDS, CUES, ARMS); "
+                f"got shape {c_vec.shape}."
+            )
+        rewards, cues, arms = c_vec.shape
+        self._set_dimension("REWARDS", rewards)
+        self._set_dimension("CUES", cues)
+        self._set_dimension("ARMS", arms)
 
 
     def _initialize_history(self) -> None:
@@ -281,11 +378,17 @@ class LatentState:
         self.expected_reward = [
             np.full((p.REWARDS, l_states), np.nan, dtype=np.float64)
         ]
+        self._initialized = True
 
     # -- public API ------------------------------------------------------
 
     def update(self, world: dict) -> "LatentState":
         """Run one trial and append the new state to history.
+
+        On the first call, if the agent is not yet configured, its
+        ``REWARDS``/``CUES``/``ARMS`` are inferred from
+        ``world['c_vec'].shape`` and the histories are built before the
+        trial is processed.
 
         Args:
             world: Observation dict with keys:
@@ -297,6 +400,11 @@ class LatentState:
         Returns:
             ``self`` (for chaining).
         """
+        if not self._initialized:
+            self._infer_dimensions_from_world(world)
+            self._initialize_history()
+            self.step = 0
+
         p = self.par
         # Keep direct agent use possible: schedule metadata is optional, but
         # Task supplies it to enable timing and context-reset behavior.
@@ -392,21 +500,44 @@ class LatentState:
     def reset(self) -> "LatentState":
         """Reset all histories to the initial state.
 
+        If the agent was lazily initialized, this returns it to the
+        uninitialized state; the next :meth:`update` will re-infer its
+        dimensions (and re-apply any ``init``/``V0``/``lsb0`` overrides).
+
         Returns:
             ``self``.
         """
-        self._initialize_history()
-        self.step = 0
+        self.V = []
+        self.B = []
+        self.lsb = []
+        self.sigmasq = []
+        self.q = []
+        self.arm = []
+        self.reward = []
+        self.expected_reward_0 = []
+        self.expected_reward = []
+        self.step = -1
+        self._initialized = False
+        self._try_initialize()
         return self
 
 
     def save_state(self) -> dict:
         """Snapshot the current state for ``Parameters.init``.
 
+        Raises:
+            RuntimeError: If called before the first :meth:`update` (there
+                is no state to save yet).
+
         Returns:
             Dict with copies of ``V``, ``B``, ``lsb``, derived ``latent``, ``q``,
             and ``sigmasq`` at ``self.step``.
         """
+        if not self._initialized:
+            raise RuntimeError(
+                "Cannot save state before the agent has observed a trial. "
+                "Call update() at least once first."
+            )
         s = self.step
         return {
             "V": self.V[s].copy(),
@@ -637,6 +768,11 @@ class LatentState:
 
     def __repr__(self) -> str:
         p = self.par
+        if not self._initialized:
+            return (
+                f"LatentState(REWARDS={p.REWARDS}, CUES={p.CUES}, "
+                f"ARMS={p.ARMS}, uninitialized)"
+            )
         return (
             f"LatentState(REWARDS={p.REWARDS}, CUES={p.CUES}, ARMS={p.ARMS}, "
             f"l_states={self.lsb[self.step].size}, "
