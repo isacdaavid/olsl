@@ -20,13 +20,11 @@ Task produces the LatentState input contract:
 Task owns schedule metadata, including reward centering; agents own
 their output histories.
 """
-from __future__ import annotations
-
 import csv
 import json
 import re
 from pathlib import Path
-from typing import Iterable
+from typing import Any, Iterable
 
 import numpy as np
 
@@ -35,8 +33,16 @@ _RANDOM_RE = re.compile(r"^\s*random\s*\((.*)\)\s*$", re.IGNORECASE)
 _RESERVED_COLUMNS = frozenset({"n_trials", "n_blocks"})
 
 
-def _parse_random(value):
-    """Return the list of cell values if `value` is `random(...)`, else None."""
+def _parse_random(value: Any) -> list[str] | None:
+    """Return the list of cell values if ``value`` is ``random(...)``.
+
+    Args:
+        value: Cell contents read from the TSV (typically ``str``).
+
+    Returns:
+        The comma-separated values as strings if the cell matches
+        ``random(v1, ..., vk)``; otherwise ``None``.
+    """
     if not isinstance(value, str):
         return None
     m = _RANDOM_RE.match(value)
@@ -52,9 +58,34 @@ class Task:
     cell is one trial, exactly as before.  A row with those columns
     expands to ``n_blocks * n_trials`` trials whose order is either
     constant (no ``random`` cells) or driven by the sidecar seed.
+
+    Attributes:
+        events: Raw TSV rows as read before expansion.
+        event_columns: Set of column names present in the TSV header.
+        sidecar: Parsed JSON sidecar contents.
+        mapping: The ``Simulation`` sub-dict of :attr:`sidecar`.
+        center: Reward-centering baseline applied to every reward value.
     """
 
-    def __init__(self, events_file, sidecar_file=None, seed=None):
+    def __init__(
+        self,
+        events_file: Path | str,
+        sidecar_file: Path | str | None = None,
+        seed: int | None = None,
+    ) -> None:
+        """Load, validate and expand a task schedule.
+
+        Args:
+            events_file: Path to the ``.tsv`` file with per-trial events.
+            sidecar_file: Path to the ``.json`` sidecar.  Defaults to the
+                events file with a ``.json`` suffix.
+            seed: Optional RNG seed override for block expansion; if given,
+                supersedes ``Simulation.seed`` from the sidecar.
+
+        Raises:
+            FileNotFoundError: If either file does not exist.
+            ValueError: If validation or expansion fails.
+        """
         self.events_file = Path(events_file)
         self.sidecar_file = (
             Path(sidecar_file) if sidecar_file is not None
@@ -67,11 +98,11 @@ class Task:
 
         with self.events_file.open(newline="", encoding="utf-8") as stream:
             reader = csv.DictReader(stream, delimiter="\t")
-            self.events = list(reader)
-            self.event_columns = set(reader.fieldnames or [])
+            self.events: list[dict[str, str]] = list(reader)
+            self.event_columns: set[str] = set(reader.fieldnames or [])
         with self.sidecar_file.open(encoding="utf-8") as stream:
-            self.sidecar = json.load(stream)
-        self.mapping = self.sidecar.get("Simulation")
+            self.sidecar: dict[str, Any] = json.load(stream)
+        self.mapping: dict[str, Any] = self.sidecar.get("Simulation")
         if not isinstance(self.mapping, dict):
             raise ValueError("Sidecar must contain a 'Simulation' mapping.")
         if seed is not None:
@@ -80,20 +111,37 @@ class Task:
             self.mapping["seed"] = seed
 
         self._validate()
-        self.center = float(self.mapping["center"])
-        self._trials = self._expand_trials()
+        self.center: float = float(self.mapping["center"])
+        self._trials: list[dict[str, str]] = self._expand_trials()
+        self._trial: int = 0
+        context_col = self.mapping.get("context_column")
+        if context_col:
+            self._n_contexts: int = len(
+                {row[context_col] for row in self._trials}
+            )
+        else:
+            self._n_contexts = 1
 
-    def __len__(self):
+
+    def __len__(self) -> int:
+        """Return the number of simulated trials after block expansion."""
         return len(self._trials)
 
     @property
-    def dimensions(self):
+    def dimensions(self) -> tuple[int, int, int]:
+        """Mapping-derived dimensions as ``(REWARDS, CUES, ARMS)``."""
         rewards = self.mapping["reward_columns"]
         cues = self.mapping["cue_columns"]
         arms = len(rewards[0])
         return len(rewards), len(cues[0]), arms
 
-    def _validate(self):
+    def _validate(self) -> None:
+        """Validate TSV columns, sidecar structure, and mapping completeness.
+
+        Raises:
+            ValueError: On any structural or numeric problem with the
+                schedule or sidecar mapping.
+        """
         if not self.events:
             raise ValueError("The event schedule contains no trials.")
         for col in ("onset", "duration"):
@@ -178,7 +226,7 @@ class Task:
             if col is not None and col not in self.event_columns:
                 raise ValueError(f"{key} refers to missing column {col!r}.")
 
-    def _expand_trials(self):
+    def _expand_trials(self) -> list[dict[str, str]]:
         """Expand block/random specs into one dict per simulated trial.
 
         - ``n_trials = k`` with a ``random(v1, ..., vk)`` cell: one
@@ -188,6 +236,14 @@ class Task:
           ``row_onset + b * n_trials + t``; duration is copied.
         - Rows without ``n_trials``/``n_blocks`` (i.e. ``k = b = 1``)
           take a zero-RNG fast path so legacy TSVs are byte-identical.
+
+        Returns:
+            A list of per-trial row dicts, one per simulated trial.
+
+        Raises:
+            ValueError: If ``Simulation.seed`` is not an integer, if a
+                ``random(...)`` cell's arity disagrees with ``n_trials``,
+                or if expanded onsets decrease.
         """
         seed = self.mapping.get("seed", 1)
         try:
@@ -199,7 +255,7 @@ class Task:
         rng = np.random.default_rng(seed)
 
         skip = {"onset", "duration"} | _RESERVED_COLUMNS
-        expanded: list[dict] = []
+        expanded: list[dict[str, str]] = []
         for row_index, row in enumerate(self.events, start=1):
             n_trials = int(row.get("n_trials") or 1)
             n_blocks = int(row.get("n_blocks") or 1)
@@ -260,7 +316,19 @@ class Task:
         return expanded
 
     @staticmethod
-    def _numeric(row, column):
+    def _numeric(row: dict[str, str], column: str) -> float:
+        """Parse a TSV cell as a finite float.
+
+        Args:
+            row: A single trial row as a column-name → value mapping.
+            column: The column name to read.
+
+        Returns:
+            The cell parsed as a finite float.
+
+        Raises:
+            ValueError: If the cell is not numeric or not finite.
+        """
         try:
             value = float(row[column])
         except (TypeError, ValueError) as exc:
@@ -271,7 +339,24 @@ class Task:
             raise ValueError(f"Column {column!r} contains a non-finite value.")
         return value
 
-    def _make_world(self, row, trial, previous_onset):
+    def _make_world(
+        self,
+        row: dict[str, str],
+        trial: int,
+        previous_onset: float | None,
+    ) -> dict[str, Any]:
+        """Build the per-trial ``world`` observation dict for one agent update.
+
+        Args:
+            row: Expanded row for this trial.
+            trial: 1-based trial index within the expanded schedule.
+            previous_onset: Onset of the previous trial, or ``None`` for the
+                first trial (so ``elapsed`` is ``None``).
+
+        Returns:
+            Observation dict with ``reward``, ``c_vec``, timing, and optional
+            schedule metadata (``trial_type``, ``context``, ``context_reset``).
+        """
         reward_cols = self.mapping["reward_columns"]
         cue_cols = self.mapping["cue_columns"]
         n_rewards, n_cues, n_arms = self.dimensions
@@ -286,7 +371,7 @@ class Task:
                     c_vec[d, c, a] = self._numeric(row, col)
 
         onset = float(row["onset"])
-        world = {
+        world: dict[str, Any] = {
             "reward": reward,
             "c_vec": c_vec,
             "trial": trial,                  # 1-based
@@ -312,40 +397,66 @@ class Task:
             world["context_reset"] = bool(value)
         return world
 
-    def run(self, agents: Iterable):
-        """Update each agent on each trial; return the same agents.
+        def run(self, agents: Iterable[Any]) -> list[Any]:
+            """Update each agent on each trial; return the same agents.
 
-        Task deliberately does not log model outputs. Each agent maintains
-        its own complete parameter/history records.
-        """
-        agents = list(agents)
-        if not agents:
-            raise ValueError("Pass at least one agent to Task.run().")
-        expected = self.dimensions
-        for i, agent in enumerate(agents):
-            p = getattr(agent, "par", None)
-            if p is None:
-                raise TypeError(f"Agent {i} has no 'par' parameter object.")
-            actual = (
-                getattr(p, "REWARDS", None),
-                getattr(p, "CUES", None),
-                getattr(p, "ARMS", None),
-            )
-            if all(v is not None for v in actual) and actual != expected:
-                raise ValueError(
-                    f"Agent {i} dimensions {actual} do not match task "
-                    f"dimensions {expected} (REWARDS, CUES, ARMS)."
+            Task deliberately does not log model outputs. Each agent maintains
+            its own complete parameter/history records.
+
+            Args:
+                agents: Iterable of agent objects.  Each must expose ``par``
+                    with optional ``REWARDS``/``CUES``/``ARMS`` attributes (if
+                    all three are non-``None`` they must match
+                    :attr:`dimensions`) and an ``update(world)`` method.
+
+            Returns:
+                The same agents, materialised as a list.
+
+            Raises:
+                ValueError: If ``agents`` is empty, or an agent's preset
+                    dimensions disagree with :attr:`dimensions`.
+                TypeError: If an agent has no ``par`` attribute.
+            """
+            agents = list(agents)
+            if not agents:
+                raise ValueError("Pass at least one agent to Task.run().")
+            expected = self.dimensions
+            for i, agent in enumerate(agents):
+                p = getattr(agent, "par", None)
+                if p is None:
+                    raise TypeError(f"Agent {i} has no 'par' parameter object.")
+                actual = (
+                    getattr(p, "REWARDS", None),
+                    getattr(p, "CUES", None),
+                    getattr(p, "ARMS", None),
                 )
+                if all(v is not None for v in actual) and actual != expected:
+                    raise ValueError(
+                        f"Agent {i} dimensions {actual} do not match task "
+                        f"dimensions {expected} (REWARDS, CUES, ARMS)."
+                    )
 
-        previous_onset = None
-        for trial, row in enumerate(self._trials, start=1):
-            world = self._make_world(row, trial, previous_onset)
-            for agent in agents:
-                # Avoid cross-agent mutation of a shared observation.
-                obs = {
-                    k: v.copy() if isinstance(v, np.ndarray) else v
-                    for k, v in world.items()
-                }
-                agent.update(obs)
-            previous_onset = float(row["onset"])
-        return agents
+            self._trial = 0
+            previous_onset = None
+            for trial, row in enumerate(self._trials, start=1):
+                world = self._make_world(row, trial, previous_onset)
+                for agent in agents:
+                    # Avoid cross-agent mutation of a shared observation.
+                    obs = {
+                        k: v.copy() if isinstance(v, np.ndarray) else v
+                        for k, v in world.items()
+                    }
+                    agent.update(obs)
+                self._trial = trial
+                previous_onset = float(row["onset"])
+            return agents
+
+
+    def __repr__(self) -> str:
+        n_rewards, n_cues, n_arms = self.dimensions
+        return (
+            f"Task({self.events_file.name}, "
+            f"REWARDS={n_rewards}, CUES={n_cues}, ARMS={n_arms}, "
+            f"contexts={self._n_contexts}, "
+            f"trial={self._trial}/{len(self._trials)})"
+        )

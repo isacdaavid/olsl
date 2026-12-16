@@ -207,7 +207,7 @@ class LatentState:
 
 
     @property
-    def configured(self) -> bool:
+    def initialized(self) -> bool:
         """Whether the histories have been built (dimensions are known)."""
         return self._initialized
 
@@ -771,7 +771,7 @@ class LatentState:
         if not self._initialized:
             return (
                 f"LatentState(REWARDS={p.REWARDS}, CUES={p.CUES}, "
-                f"ARMS={p.ARMS}, uninitialized)"
+                f"ARMS={p.ARMS}, l_states=None, step=None)"
             )
         return (
             f"LatentState(REWARDS={p.REWARDS}, CUES={p.CUES}, ARMS={p.ARMS}, "
