@@ -397,59 +397,59 @@ class Task:
             world["context_reset"] = bool(value)
         return world
 
-        def run(self, agents: Iterable[Any]) -> list[Any]:
-            """Update each agent on each trial; return the same agents.
+    def run(self, agents: Iterable[Any]) -> list[Any]:
+        """Update each agent on each trial; return the same agents.
 
-            Task deliberately does not log model outputs. Each agent maintains
-            its own complete parameter/history records.
+        Task deliberately does not log model outputs. Each agent maintains
+        its own complete parameter/history records.
 
-            Args:
-                agents: Iterable of agent objects.  Each must expose ``par``
-                    with optional ``REWARDS``/``CUES``/``ARMS`` attributes (if
-                    all three are non-``None`` they must match
-                    :attr:`dimensions`) and an ``update(world)`` method.
+        Args:
+            agents: Iterable of agent objects.  Each must expose ``par``
+                with optional ``REWARDS``/``CUES``/``ARMS`` attributes (if
+                all three are non-``None`` they must match
+                :attr:`dimensions`) and an ``update(world)`` method.
 
-            Returns:
-                The same agents, materialised as a list.
+        Returns:
+            The same agents, materialised as a list.
 
-            Raises:
-                ValueError: If ``agents`` is empty, or an agent's preset
-                    dimensions disagree with :attr:`dimensions`.
-                TypeError: If an agent has no ``par`` attribute.
-            """
-            agents = list(agents)
-            if not agents:
-                raise ValueError("Pass at least one agent to Task.run().")
-            expected = self.dimensions
-            for i, agent in enumerate(agents):
-                p = getattr(agent, "par", None)
-                if p is None:
-                    raise TypeError(f"Agent {i} has no 'par' parameter object.")
-                actual = (
-                    getattr(p, "REWARDS", None),
-                    getattr(p, "CUES", None),
-                    getattr(p, "ARMS", None),
+        Raises:
+            ValueError: If ``agents`` is empty, or an agent's preset
+                dimensions disagree with :attr:`dimensions`.
+            TypeError: If an agent has no ``par`` attribute.
+        """
+        agents = list(agents)
+        if not agents:
+            raise ValueError("Pass at least one agent to Task.run().")
+        expected = self.dimensions
+        for i, agent in enumerate(agents):
+            p = getattr(agent, "par", None)
+            if p is None:
+                raise TypeError(f"Agent {i} has no 'par' parameter object.")
+            actual = (
+                getattr(p, "REWARDS", None),
+                getattr(p, "CUES", None),
+                getattr(p, "ARMS", None),
+            )
+            if all(v is not None for v in actual) and actual != expected:
+                raise ValueError(
+                    f"Agent {i} dimensions {actual} do not match task "
+                    f"dimensions {expected} (REWARDS, CUES, ARMS)."
                 )
-                if all(v is not None for v in actual) and actual != expected:
-                    raise ValueError(
-                        f"Agent {i} dimensions {actual} do not match task "
-                        f"dimensions {expected} (REWARDS, CUES, ARMS)."
-                    )
 
-            self._trial = 0
-            previous_onset = None
-            for trial, row in enumerate(self._trials, start=1):
-                world = self._make_world(row, trial, previous_onset)
-                for agent in agents:
-                    # Avoid cross-agent mutation of a shared observation.
-                    obs = {
-                        k: v.copy() if isinstance(v, np.ndarray) else v
-                        for k, v in world.items()
-                    }
-                    agent.update(obs)
-                self._trial = trial
-                previous_onset = float(row["onset"])
-            return agents
+        self._trial = 0
+        previous_onset = None
+        for trial, row in enumerate(self._trials, start=1):
+            world = self._make_world(row, trial, previous_onset)
+            for agent in agents:
+                # Avoid cross-agent mutation of a shared observation.
+                obs = {
+                    k: v.copy() if isinstance(v, np.ndarray) else v
+                    for k, v in world.items()
+                }
+                agent.update(obs)
+            self._trial = trial
+            previous_onset = float(row["onset"])
+        return agents
 
 
     def __repr__(self) -> str:
