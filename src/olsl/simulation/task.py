@@ -397,17 +397,24 @@ class Task:
             world["context_reset"] = bool(value)
         return world
 
-    def run(self, agents: Iterable[Any]) -> list[Any]:
+    def run(
+        self,
+        agents: Iterable[Any],
+        task_name: str | None = None,
+    ) -> list[Any]:
         """Update each agent on each trial; return the same agents.
 
         Task deliberately does not log model outputs. Each agent maintains
         its own complete parameter/history records.
 
         Args:
-            agents: Iterable of agent objects.  Each must expose ``par``
-                with optional ``REWARDS``/``CUES``/``ARMS`` attributes (if
-                all three are non-``None`` they must match
-                :attr:`dimensions`) and an ``update(world)`` method.
+            agents: Iterable of agent objects. A bare ``LatentState`` is accepted
+                (its ``par``, if fully preset, is checked eagerly against
+                :attr:`dimensions`). A wrapper like ``Agent`` is accepted without
+                an eager check; its per-task model validates on first update.
+            task_name: Label forwarded to each agent's
+                ``update(world, task_name=...)``. Defaults to
+                ``self.events_file.name``.
 
         Returns:
             The same agents, materialised as a list.
@@ -415,16 +422,20 @@ class Task:
         Raises:
             ValueError: If ``agents`` is empty, or an agent's preset
                 dimensions disagree with :attr:`dimensions`.
-            TypeError: If an agent has no ``par`` attribute.
         """
         agents = list(agents)
         if not agents:
             raise ValueError("Pass at least one agent to Task.run().")
+        if task_name is None:
+            task_name = self.events_file.name
+
         expected = self.dimensions
         for i, agent in enumerate(agents):
             p = getattr(agent, "par", None)
             if p is None:
-                raise TypeError(f"Agent {i} has no 'par' parameter object.")
+                # Wrapper (e.g. Agent) or other object without a single par.
+                # Dimension mismatch, if any, surfaces at the first update.
+                continue
             actual = (
                 getattr(p, "REWARDS", None),
                 getattr(p, "CUES", None),
@@ -436,7 +447,6 @@ class Task:
                     f"dimensions {expected} (REWARDS, CUES, ARMS)."
                 )
 
-        self._trial = 0
         previous_onset = None
         for trial, row in enumerate(self._trials, start=1):
             world = self._make_world(row, trial, previous_onset)
@@ -446,11 +456,9 @@ class Task:
                     k: v.copy() if isinstance(v, np.ndarray) else v
                     for k, v in world.items()
                 }
-                agent.update(obs)
-            self._trial = trial
+                agent.update(obs, task_name=task_name)
             previous_onset = float(row["onset"])
         return agents
-
 
     def __repr__(self) -> str:
         n_rewards, n_cues, n_arms = self.dimensions

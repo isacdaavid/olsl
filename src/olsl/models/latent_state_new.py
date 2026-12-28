@@ -382,7 +382,12 @@ class LatentState:
 
     # -- public API ------------------------------------------------------
 
-    def update(self, world: dict) -> "LatentState":
+    def update(
+            self,
+            world: dict,
+            *,
+            task_name: str | None = None
+    ) -> "LatentState":
         """Run one trial and append the new state to history.
 
         On the first call, if the agent is not yet configured, its
