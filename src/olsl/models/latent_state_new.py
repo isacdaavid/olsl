@@ -790,19 +790,19 @@ class LatentState:
             for cl in cue_labels
         ]
 
-    def _v_as_stacked(self) -> np.ndarray:
+    def _v_as_panel(self) -> np.ndarray:
         """Return ``V`` as a dense ``(L, T, R*C)`` array.
 
         Ragged ``L_t`` is padded with NaN (nonexistent states have no
         associative strength); the state axis is moved to position 0
-        for stacked plotting.
+        for panel plotting.
         """
         from olsl.plotting import plot
         padded = plot.pad_ragged(self.V, fill=np.nan)  # (T, R, C, max_L)
         panels = np.moveaxis(padded, -1, 0)            # (max_L, T, R, C)
         return panels.reshape(panels.shape[0], panels.shape[1], -1)
 
-    def _expected_reward_as_stacked(self) -> np.ndarray:
+    def _expected_reward_as_panel(self) -> np.ndarray:
         """Return ``expected_reward`` as a dense ``(L, T, R)`` array."""
         from olsl.plotting import plot
         padded = plot.pad_ragged(self.expected_reward, fill=np.nan)
@@ -819,7 +819,7 @@ class LatentState:
         self, *, task=None, component_labels=None, shade_ranges=None,
         path=None, **kwargs,
     ):
-        """Plot associative strengths V as stacked lines, one panel per state.
+        """Plot associative strengths V as paneled lines, one panel per state.
 
         Args:
             task: Optional :class:`Task`; if given, cue/reward labels and
@@ -828,7 +828,7 @@ class LatentState:
             shade_ranges: Override task-derived shading ranges.
             path: If given, save the figure here.
             **kwargs: Forwarded to
-                :func:`olsl.plotting.plot.stack_lines`.
+                :func:`olsl.plotting.plot.panel_lines`.
 
         Returns:
             The matplotlib ``Figure``.
@@ -838,8 +838,8 @@ class LatentState:
             component_labels = self._v_component_labels(task)
         if shade_ranges is None and task is not None:
             shade_ranges = task.context_shade_ranges() or None
-        return plot.stack_lines(
-            self._v_as_stacked(),
+        return plot.panel_lines(
+            self._v_as_panel(),
             panel_labels=self._state_panel_labels(),
             component_labels=component_labels,
             shade_ranges=shade_ranges,
@@ -852,7 +852,7 @@ class LatentState:
         self, *, task=None, row_labels=None, shade_ranges=None,
         path=None, **kwargs,
     ):
-        """Plot V as stacked heatmaps, one panel per state.
+        """Plot V as paneled heatmaps, one panel per state.
 
         Args:
             task: Optional :class:`Task`; if given, cue/reward row labels
@@ -861,7 +861,7 @@ class LatentState:
             shade_ranges: Override task-derived shading ranges.
             path: If given, save the figure here.
             **kwargs: Forwarded to
-                :func:`olsl.plotting.plot.stack_heatmap`.
+                :func:`olsl.plotting.plot.panel_heatmap`.
 
         Returns:
             The matplotlib ``Figure``.
@@ -871,8 +871,8 @@ class LatentState:
             row_labels = self._v_component_labels(task)
         if shade_ranges is None and task is not None:
             shade_ranges = task.context_shade_ranges() or None
-        return plot.stack_heatmap(
-            self._v_as_stacked(),
+        return plot.panel_heatmap(
+            self._v_as_panel(),
             panel_labels=self._state_panel_labels(),
             row_labels=row_labels,
             shade_ranges=shade_ranges,
@@ -885,7 +885,7 @@ class LatentState:
         self, *, task=None, component_labels=None, shade_ranges=None,
         path=None, **kwargs,
     ):
-        """Plot ``expected_reward`` as stacked lines, one panel per state.
+        """Plot ``expected_reward`` as paneled lines, one panel per state.
 
         Args:
             task: Optional :class:`Task` for reward labels and shading.
@@ -893,7 +893,7 @@ class LatentState:
             shade_ranges: Override task-derived shading ranges.
             path: If given, save the figure here.
             **kwargs: Forwarded to
-                :func:`olsl.plotting.plot.stack_lines`.
+                :func:`olsl.plotting.plot.panel_lines`.
 
         Returns:
             The matplotlib ``Figure``.
@@ -903,8 +903,8 @@ class LatentState:
             component_labels = task.reward_labels()
         if shade_ranges is None and task is not None:
             shade_ranges = task.context_shade_ranges() or None
-        return plot.stack_lines(
-            self._expected_reward_as_stacked(),
+        return plot.panel_lines(
+            self._expected_reward_as_panel(),
             panel_labels=self._state_panel_labels(),
             component_labels=component_labels,
             shade_ranges=shade_ranges,
@@ -917,7 +917,7 @@ class LatentState:
         self, *, task=None, row_labels=None, shade_ranges=None,
         path=None, **kwargs,
     ):
-        """Plot ``expected_reward`` as stacked heatmaps per state.
+        """Plot ``expected_reward`` as paneled heatmaps per state.
 
         Args:
             task: Optional :class:`Task` for reward labels and shading.
@@ -925,7 +925,7 @@ class LatentState:
             shade_ranges: Override task-derived shading ranges.
             path: If given, save the figure here.
             **kwargs: Forwarded to
-                :func:`olsl.plotting.plot.stack_heatmap`.
+                :func:`olsl.plotting.plot.panel_heatmap`.
 
         Returns:
             The matplotlib ``Figure``.
@@ -935,8 +935,8 @@ class LatentState:
             row_labels = task.reward_labels()
         if shade_ranges is None and task is not None:
             shade_ranges = task.context_shade_ranges() or None
-        return plot.stack_heatmap(
-            self._expected_reward_as_stacked(),
+        return plot.panel_heatmap(
+            self._expected_reward_as_panel(),
             panel_labels=self._state_panel_labels(),
             row_labels=row_labels,
             shade_ranges=shade_ranges,
