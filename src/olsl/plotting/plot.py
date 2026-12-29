@@ -217,7 +217,7 @@ def lines(
     return fig
 
 
-def stack_lines(
+def panel_lines(
     data,
     *,
     panel_labels=None,
@@ -230,7 +230,7 @@ def stack_lines(
     panel_height=2.5,
     **line_kwargs,
 ):
-    """Plot a 3-D array as N stacked line panels sharing time.
+    """Plot a 3-D array as N paneled line panels sharing time.
 
     Each panel is rendered with the same drawing rules as :func:`lines`.
     A single figure-level legend, x-label (bottom panel only) and
@@ -456,7 +456,7 @@ def heatmap(
     return fig
 
 
-def stack_heatmap(
+def panel_heatmap(
     data,
     *,
     panel_labels=None,
@@ -468,7 +468,7 @@ def stack_heatmap(
     panel_height=2.5,
     **heatmap_kwargs,
 ):
-    """Plot a 3-D array as N stacked heatmap panels sharing time.
+    """Plot a 3-D array as N paneled heatmap panels sharing time.
 
     Args:
         data: ``(n_panels, n_time, n_rows)`` array.
@@ -571,11 +571,129 @@ def stack_heatmap(
     return fig
 
 
+def stacked(
+    data,
+    *,
+    component_labels=None,
+    x=None,
+    xlabel="Trial",
+    ylabel="Value",
+    title=None,
+    xlim=None,
+    ylim=None,
+    xticks=None,
+    legend=True,
+    legend_columns=None,
+    shade_ranges=None,
+    alpha=0.85,
+    path=None,
+    width=9,
+    height=4,
+):
+    """Plot a non-negative time series as stacked areas.
+
+    Each component is drawn as a filled band from the cumulative sum of
+    the components below it.  Intended for probability distributions
+    (e.g. belief over latent states, where band thickness = probability)
+    or any quantity whose components sum meaningfully.
+
+    Args:
+        data: ``(n_time, n_components)`` non-negative array.
+        component_labels: Names for each component. Defaults to
+            ``Component N``.
+        x: Optional 1-D x-coordinates; defaults to ``1..n_time``.
+        xlabel, ylabel: Axis labels.
+        title: Optional panel title.
+        xlim, ylim: Axis limits.
+        xticks: Explicit x-axis ticks.
+        legend: Show a legend with one entry per component.
+        legend_columns: Number of legend columns.
+        shade_ranges: Optional list of ``(start, end)`` x-coordinate
+            spans to shade behind the bands (e.g. context-change epochs).
+        alpha: Band opacity in ``(0, 1]``. Defaults to ``0.85`` so the
+            background shading remains faintly visible through the bands.
+        path: If given, save the figure here.
+        width, height: Figure size in inches.
+
+    Returns:
+        The matplotlib ``Figure``.
+
+    Raises:
+        ValueError: If ``data`` is not 2-D, has an empty axis, or
+            contains negative values.
+    """
+    values = np.asarray(data, dtype=float)
+    if values.ndim != 2:
+        raise ValueError(
+            f"data must be 2-D (time, components); got {values.shape}"
+        )
+    n_time, n_components = values.shape
+    if n_time == 0 or n_components == 0:
+        raise ValueError("data has empty time or component axis")
+    if np.any(values < 0):
+        raise ValueError("stack plot requires non-negative data")
+
+    if component_labels is None:
+        component_labels = [f"Component {i + 1}" for i in range(n_components)]
+    else:
+        component_labels = list(component_labels)
+        if len(component_labels) != n_components:
+            raise ValueError(
+                f"component_labels has {len(component_labels)} entries; "
+                f"expected {n_components}"
+            )
+
+    if x is None:
+        x_vals = np.arange(1, n_time + 1, dtype=float)
+    else:
+        x_vals = np.asarray(x, dtype=float)
+        if x_vals.ndim != 1 or len(x_vals) != n_time:
+            raise ValueError(
+                f"x must be 1-D with {n_time} entries; got shape "
+                f"{x_vals.shape}"
+            )
+
+    colors = _palette(n_components)
+    fig, ax = plt.subplots(figsize=(width, height))
+
+    if shade_ranges:
+        for start, end in shade_ranges:
+            ax.axvspan(start, end, alpha=0.15, color="gray", zorder=0)
+
+    # values.T has shape (n_components, n_time); stackplot accepts a 2-D
+    # array whose rows are the individual bands, in bottom-to-top order.
+    ax.stackplot(
+        x_vals,
+        values.T,
+        labels=component_labels,
+        colors=colors,
+        alpha=alpha,
+    )
+
+    pretty_axes(ax, xlim=xlim, ylim=ylim, xticks=xticks)
+    ax.set_xlabel(xlabel, fontweight="bold", fontsize=FONT_SIZE_LABEL)
+    ax.set_ylabel(ylabel, fontweight="bold", fontsize=FONT_SIZE_LABEL)
+    if title:
+        ax.set_title(title, fontweight="bold", fontsize=FONT_SIZE_LABEL)
+
+    if legend and n_components > 1:
+        ax.legend(
+            loc="best",
+            frameon=False,
+            fontsize=10,
+            ncol=legend_columns or min(n_components, 4),
+        )
+
+    fig.tight_layout()
+    _maybe_save(fig, path)
+    return fig
+
 __all__ = [
     "lines",
     "heatmap",
-    "stack_lines",
-    "stack_heatmap",
+    "stacked",
+    "panel_lines",
+    "panel_heatmap",
     "pad_ragged",
     "belief_cmap",
     "CUE_PALETTE",
