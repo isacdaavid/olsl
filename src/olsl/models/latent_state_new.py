@@ -205,12 +205,10 @@ class LatentState:
         self._initialized: bool = False
         self._try_initialize()
 
-
     @property
     def initialized(self) -> bool:
         """Whether the histories have been built (dimensions are known)."""
         return self._initialized
-
 
     @property
     def latent(self) -> list[int]:
@@ -218,7 +216,6 @@ class LatentState:
         return [len(beliefs) for beliefs in self.lsb]
 
     # -- initialization -------------------------------------------------
-
 
     def _set_dimension(self, name: str, value: int) -> None:
         """Record an inferred dimension, validating against any preset value."""
@@ -230,7 +227,6 @@ class LatentState:
                 f"Parameters.{name}={current!r} conflicts with inferred "
                 f"value {value!r}."
             )
-
 
     def _try_initialize(self) -> None:
         """Initialize histories if all dimensions are already resolvable.
@@ -268,7 +264,6 @@ class LatentState:
         self._initialize_history()
         self.step = 0
 
-
     def _infer_dimensions_from_world(self, world: dict) -> None:
         """Fill in any still-unknown dimensions from the first observation."""
         c_vec = np.asarray(world["c_vec"])
@@ -281,7 +276,6 @@ class LatentState:
         self._set_dimension("REWARDS", rewards)
         self._set_dimension("CUES", cues)
         self._set_dimension("ARMS", arms)
-
 
     def _initialize_history(self) -> None:
         """Create the initial state and initialize its history records."""
@@ -501,7 +495,6 @@ class LatentState:
         self.step = s1
         return self
 
-
     def reset(self) -> "LatentState":
         """Reset all histories to the initial state.
 
@@ -525,7 +518,6 @@ class LatentState:
         self._initialized = False
         self._try_initialize()
         return self
-
 
     def save_state(self) -> dict:
         """Snapshot the current state for ``Parameters.init``.
@@ -555,7 +547,6 @@ class LatentState:
 
     # -- internal: model pieces -----------------------------------------
 
-
     def _context_shift(self, s: int, world: dict) -> None:
         """Apply temporal decay and/or explicit context reset to beliefs.
 
@@ -576,7 +567,6 @@ class LatentState:
         # remain descriptive metadata and are not interpreted as cue inputs.
         if world.get("context_reset", False):
             lsb[:] = 1.0 / l_states
-
 
     def _log_likelihood(
         self,
@@ -608,7 +598,6 @@ class LatentState:
             axis=0,
         )
 
-
     def _update_beliefs(self, s: int, ll: np.ndarray) -> np.ndarray:
         """Prior times likelihood, renormalized over active states.
 
@@ -629,7 +618,6 @@ class LatentState:
         scaled_ll = np.exp(ll - np.max(ll))
         out = prior * scaled_ll
         return out / np.sum(out)
-
 
     def _maybe_add_state(
         self,
@@ -770,7 +758,6 @@ class LatentState:
         sigmasq = sigmasq - p.alpha1 * sigmasq0
         self.sigmasq[s] = sigmasq
 
-
     def __repr__(self) -> str:
         p = self.par
         if not self._initialized:
@@ -782,4 +769,410 @@ class LatentState:
             f"LatentState(REWARDS={p.REWARDS}, CUES={p.CUES}, ARMS={p.ARMS}, "
             f"l_states={self.lsb[self.step].size}, "
             f"step={self.step}/{len(self.lsb) - 1})"
+        )
+
+    # -- frontend: plot helpers -----------------------------------------
+
+    def _v_component_labels(self, task) -> list[str] | None:
+        """Component labels for V's flattened ``(R * C)`` axis.
+
+        Returns ``None`` if ``task`` is ``None`` (plot function will
+        generate generic labels).  When ``R == 1`` returns the cue
+        labels; otherwise combines ``f"{reward}/{cue}"``.
+        """
+        cue_labels = task.cue_labels()
+        reward_labels = task.reward_labels()
+        if len(reward_labels) == 1:
+            return cue_labels
+        return [
+            f"{rl}/{cl}"
+            for rl in reward_labels
+            for cl in cue_labels
+        ]
+
+    def _v_as_stacked(self) -> np.ndarray:
+        """Return ``V`` as a dense ``(L, T, R*C)`` array.
+
+        Ragged ``L_t`` is padded with NaN (nonexistent states have no
+        associative strength); the state axis is moved to position 0
+        for stacked plotting.
+        """
+        from olsl.plotting import plot
+        padded = plot.pad_ragged(self.V, fill=np.nan)  # (T, R, C, max_L)
+        panels = np.moveaxis(padded, -1, 0)            # (max_L, T, R, C)
+        return panels.reshape(panels.shape[0], panels.shape[1], -1)
+
+    def _expected_reward_as_stacked(self) -> np.ndarray:
+        """Return ``expected_reward`` as a dense ``(L, T, R)`` array."""
+        from olsl.plotting import plot
+        padded = plot.pad_ragged(self.expected_reward, fill=np.nan)
+        return np.moveaxis(padded, -1, 0)  # (max_L, T, R)
+
+    def _state_panel_labels(self) -> list[str]:
+        """Per-state subplot labels, ``State 1`` … ``State L``."""
+        n = self.lsb[self.step].size if self._initialized else 0
+        return [f"State {i + 1}" for i in range(n)]
+
+    # -- plotting frontend: plot methods-------------------------------------
+
+    def plot_V_lines(
+        self, *, task=None, component_labels=None, shade_ranges=None,
+        path=None, **kwargs,
+    ):
+        """Plot associative strengths V as stacked lines, one panel per state.
+
+        Args:
+            task: Optional :class:`Task`; if given, cue/reward labels and
+                context shading are drawn from it.
+            component_labels: Override cue-derived labels.
+            shade_ranges: Override task-derived shading ranges.
+            path: If given, save the figure here.
+            **kwargs: Forwarded to
+                :func:`olsl.plotting.plot.stack_lines`.
+
+        Returns:
+            The matplotlib ``Figure``.
+        """
+        from olsl.plotting import plot
+        if component_labels is None and task is not None:
+            component_labels = self._v_component_labels(task)
+        if shade_ranges is None and task is not None:
+            shade_ranges = task.context_shade_ranges() or None
+        return plot.stack_lines(
+            self._v_as_stacked(),
+            panel_labels=self._state_panel_labels(),
+            component_labels=component_labels,
+            shade_ranges=shade_ranges,
+            path=path,
+            ylabel="Associative strength (V)",
+            **kwargs,
+        )
+
+    def plot_V_heatmap(
+        self, *, task=None, row_labels=None, shade_ranges=None,
+        path=None, **kwargs,
+    ):
+        """Plot V as stacked heatmaps, one panel per state.
+
+        Args:
+            task: Optional :class:`Task`; if given, cue/reward row labels
+                and context shading come from it.
+            row_labels: Override cue-derived row labels.
+            shade_ranges: Override task-derived shading ranges.
+            path: If given, save the figure here.
+            **kwargs: Forwarded to
+                :func:`olsl.plotting.plot.stack_heatmap`.
+
+        Returns:
+            The matplotlib ``Figure``.
+        """
+        from olsl.plotting import plot
+        if row_labels is None and task is not None:
+            row_labels = self._v_component_labels(task)
+        if shade_ranges is None and task is not None:
+            shade_ranges = task.context_shade_ranges() or None
+        return plot.stack_heatmap(
+            self._v_as_stacked(),
+            panel_labels=self._state_panel_labels(),
+            row_labels=row_labels,
+            shade_ranges=shade_ranges,
+            path=path,
+            ylabel="Associative strength (V)",
+            **kwargs,
+        )
+
+    def plot_expected_reward_lines(
+        self, *, task=None, component_labels=None, shade_ranges=None,
+        path=None, **kwargs,
+    ):
+        """Plot ``expected_reward`` as stacked lines, one panel per state.
+
+        Args:
+            task: Optional :class:`Task` for reward labels and shading.
+            component_labels: Override reward labels.
+            shade_ranges: Override task-derived shading ranges.
+            path: If given, save the figure here.
+            **kwargs: Forwarded to
+                :func:`olsl.plotting.plot.stack_lines`.
+
+        Returns:
+            The matplotlib ``Figure``.
+        """
+        from olsl.plotting import plot
+        if component_labels is None and task is not None:
+            component_labels = task.reward_labels()
+        if shade_ranges is None and task is not None:
+            shade_ranges = task.context_shade_ranges() or None
+        return plot.stack_lines(
+            self._expected_reward_as_stacked(),
+            panel_labels=self._state_panel_labels(),
+            component_labels=component_labels,
+            shade_ranges=shade_ranges,
+            path=path,
+            ylabel="Expected reward",
+            **kwargs,
+        )
+
+    def plot_expected_reward_heatmap(
+        self, *, task=None, row_labels=None, shade_ranges=None,
+        path=None, **kwargs,
+    ):
+        """Plot ``expected_reward`` as stacked heatmaps per state.
+
+        Args:
+            task: Optional :class:`Task` for reward labels and shading.
+            row_labels: Override reward labels.
+            shade_ranges: Override task-derived shading ranges.
+            path: If given, save the figure here.
+            **kwargs: Forwarded to
+                :func:`olsl.plotting.plot.stack_heatmap`.
+
+        Returns:
+            The matplotlib ``Figure``.
+        """
+        from olsl.plotting import plot
+        if row_labels is None and task is not None:
+            row_labels = task.reward_labels()
+        if shade_ranges is None and task is not None:
+            shade_ranges = task.context_shade_ranges() or None
+        return plot.stack_heatmap(
+            self._expected_reward_as_stacked(),
+            panel_labels=self._state_panel_labels(),
+            row_labels=row_labels,
+            shade_ranges=shade_ranges,
+            path=path,
+            ylabel="Expected reward",
+            **kwargs,
+        )
+
+    def plot_lsb_heatmap(
+        self, *, task=None, shade_ranges=None, path=None, **kwargs,
+    ):
+        """Plot belief history as a heatmap (rows = states, x = trial).
+
+        Beliefs over states that don't exist yet are padded with 0,
+        preserving the sum-to-1 invariant per trial.
+
+        Args:
+            task: Optional :class:`Task` for context shading.
+            shade_ranges: Override task-derived shading ranges.
+            path: If given, save the figure here.
+            **kwargs: Forwarded to :func:`olsl.plotting.plot.heatmap`.
+
+        Returns:
+            The matplotlib ``Figure``.
+        """
+        from olsl.plotting import plot
+        if shade_ranges is None and task is not None:
+            shade_ranges = task.context_shade_ranges() or None
+        padded = plot.pad_ragged(self.lsb, fill=0.0)
+        return plot.heatmap(
+            padded,
+            cmap=plot.belief_cmap(),
+            vmin=0.0, vmax=1.0,
+            colorbar_label="Belief",
+            shade_ranges=shade_ranges,
+            path=path,
+            ylabel="State Beliefs (p)",
+            **kwargs,
+        )
+
+    def plot_lsb_lines(
+        self, *, task=None, shade_ranges=None, path=None, **kwargs,
+    ):
+        """Plot belief history as lines (one per state).
+
+        Args:
+            task: Optional :class:`Task` for context shading.
+            shade_ranges: Override task-derived shading ranges.
+            path: If given, save the figure here.
+            **kwargs: Forwarded to :func:`olsl.plotting.plot.lines`.
+
+        Returns:
+            The matplotlib ``Figure``.
+        """
+        from olsl.plotting import plot
+        if shade_ranges is None and task is not None:
+            shade_ranges = task.context_shade_ranges() or None
+        padded = plot.pad_ragged(self.lsb, fill=0.0)
+        labels = [f"State {i + 1}" for i in range(padded.shape[1])]
+        return plot.lines(
+            padded,
+            component_labels=labels,
+            shade_ranges=shade_ranges,
+            path=path,
+            ylabel="State Beliefs (p)",
+            **kwargs,
+        )
+
+    def plot_lsb_stacked(
+        self, *, task=None, shade_ranges=None, path=None, **kwargs,
+    ):
+        """Plot belief history as stacked areas (band thickness = belief).
+
+        Every trial's posterior is a probability vector summing to 1, so
+        the bands tile the unit interval: each state's band height is its
+        posterior probability at that trial.  States that don't exist yet
+        (ragged ``lsb``) are padded with 0, preserving the sum-to-1
+        invariant.
+
+        Args:
+            task: Optional :class:`Task` for context shading.
+            shade_ranges: Override task-derived shading ranges.
+            path: If given, save the figure here.
+            **kwargs: Forwarded to :func:`olsl.plotting.plot.stacked`.
+                ``ylabel`` and ``ylim`` default to ``"Probability"`` and
+                ``(0.0, 1.0)`` respectively; pass them explicitly to
+                override.
+
+        Returns:
+            The matplotlib ``Figure``.
+        """
+        from olsl.plotting import plot
+        if shade_ranges is None and task is not None:
+            shade_ranges = task.context_shade_ranges() or None
+        padded = plot.pad_ragged(self.lsb, fill=0.0)
+        labels = [f"State {i + 1}" for i in range(padded.shape[1])]
+        kwargs.setdefault("ylabel", "State Beliefs (p)")
+        kwargs.setdefault("ylim", (0.0, 1.0))
+        return plot.stacked(
+            padded,
+            component_labels=labels,
+            shade_ranges=shade_ranges,
+            path=path,
+            **kwargs,
+        )
+
+    def plot_q_lines(
+        self, *, task=None, shade_ranges=None, path=None, **kwargs,
+    ):
+        """Plot the change-point statistic ``q`` as a single line.
+
+        Args:
+            task: Optional :class:`Task` for context shading.
+            shade_ranges: Override task-derived shading ranges.
+            path: If given, save the figure here.
+            **kwargs: Forwarded to :func:`olsl.plotting.plot.lines`.
+
+        Returns:
+            The matplotlib ``Figure``.
+        """
+        from olsl.plotting import plot
+        if shade_ranges is None and task is not None:
+            shade_ranges = task.context_shade_ranges() or None
+        return plot.lines(
+            np.asarray(self.q),
+            component_labels=["q"],
+            shade_ranges=shade_ranges,
+            path=path,
+            ylabel="Change-point statistic (q)",
+            **kwargs,
+        )
+
+    def plot_sigmasq_lines(
+        self, *, task=None, shade_ranges=None, path=None, **kwargs,
+    ):
+        """Plot the running reward variance ``sigmasq`` as a single line.
+
+        Args:
+            task: Optional :class:`Task` for context shading.
+            shade_ranges: Override task-derived shading ranges.
+            path: If given, save the figure here.
+            **kwargs: Forwarded to :func:`olsl.plotting.plot.lines`.
+
+        Returns:
+            The matplotlib ``Figure``.
+        """
+        from olsl.plotting import plot
+        if shade_ranges is None and task is not None:
+            shade_ranges = task.context_shade_ranges() or None
+        return plot.lines(
+            np.asarray(self.sigmasq),
+            component_labels=["sigmasq"],
+            shade_ranges=shade_ranges,
+            path=path,
+            ylabel="$𝜎(rewards)^2$",
+            **kwargs,
+        )
+
+    def plot_latent_lines(
+        self, *, task=None, shade_ranges=None, path=None, **kwargs,
+    ):
+        """Plot the number of active latent states ``L_t`` over time.
+
+        Args:
+            task: Optional :class:`Task` for context shading.
+            shade_ranges: Override task-derived shading ranges.
+            path: If given, save the figure here.
+            **kwargs: Forwarded to :func:`olsl.plotting.plot.lines`.
+
+        Returns:
+            The matplotlib ``Figure``.
+        """
+        from olsl.plotting import plot
+        if shade_ranges is None and task is not None:
+            shade_ranges = task.context_shade_ranges() or None
+        return plot.lines(
+            np.asarray(self.latent, dtype=float),
+            component_labels=["latent states"],
+            drawstyle="steps-post",
+            shade_ranges=shade_ranges,
+            path=path,
+            ylabel="$𝜎(rewards)^2$",
+            **kwargs,
+        )
+
+    def plot_reward_lines(
+        self, *, task=None, shade_ranges=None, path=None, **kwargs,
+    ):
+        """Plot realized reward history as lines (one per reward dim).
+
+        Args:
+            task: Optional :class:`Task` for reward labels and shading.
+            shade_ranges: Override task-derived shading ranges.
+            path: If given, save the figure here.
+            **kwargs: Forwarded to :func:`olsl.plotting.plot.lines`.
+
+        Returns:
+            The matplotlib ``Figure``.
+        """
+        from olsl.plotting import plot
+        if shade_ranges is None and task is not None:
+            shade_ranges = task.context_shade_ranges() or None
+        labels = task.reward_labels() if task is not None else None
+        padded = plot.pad_ragged(self.reward, fill=np.nan)
+        return plot.lines(
+            padded,
+            component_labels=labels,
+            shade_ranges=shade_ranges,
+            path=path,
+            ylabel="Reward",
+            **kwargs,
+        )
+
+    def plot_arm_lines(
+        self, *, task=None, shade_ranges=None, path=None, **kwargs,
+    ):
+        """Plot chosen-arm history as a step function.
+
+        Args:
+            task: Optional :class:`Task` for context shading.
+            shade_ranges: Override task-derived shading ranges.
+            path: If given, save the figure here.
+            **kwargs: Forwarded to :func:`olsl.plotting.plot.lines`.
+
+        Returns:
+            The matplotlib ``Figure``.
+        """
+        from olsl.plotting import plot
+        if shade_ranges is None and task is not None:
+            shade_ranges = task.context_shade_ranges() or None
+        return plot.lines(
+            np.asarray(self.arm, dtype=float),
+            component_labels=["arm"],
+            drawstyle="steps-post",
+            shade_ranges=shade_ranges,
+            path=path,
+            ylabel="Arm",
+            **kwargs,
         )

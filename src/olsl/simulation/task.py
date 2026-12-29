@@ -468,3 +468,164 @@ class Task:
             f"contexts={self._n_contexts}, "
             f"trial={self._trial}/{len(self._trials)})"
         )
+
+    # -- plotting frontend: extraction helpers ----------------------
+
+    def _cue_matrix(self) -> tuple[np.ndarray, list[str]]:
+        """Return the cue schedule as an ``(n_trials, n_cues)`` matrix.
+
+        Columns are extracted from ``mapping['cue_columns'][0]`` in cue
+        order; the arm-0 column is used for each cue dimension (this is
+        the only column for the single-arm tasks in the catalogue).
+        Returns ``(matrix, column_names)``.
+        """
+        cue_cols = self.mapping["cue_columns"][0]
+        col_names = [cols[0] for cols in cue_cols]
+        n_trials = len(self._trials)
+        matrix = np.zeros((n_trials, len(col_names)), dtype=float)
+        for i, row in enumerate(self._trials):
+            for j, col in enumerate(col_names):
+                matrix[i, j] = self._numeric(row, col)
+        return matrix, col_names
+
+    def _reward_matrix(self) -> tuple[np.ndarray, list[str]]:
+        """Return the reward schedule as an ``(n_trials, R*A)`` matrix.
+
+        Columns are flattened from ``mapping['reward_columns']`` in
+        ``(reward, arm)`` order.  Returns ``(matrix, column_names)``.
+        """
+        reward_cols = self.mapping["reward_columns"]
+        col_names = [col for arm_cols in reward_cols for col in arm_cols]
+        n_trials = len(self._trials)
+        matrix = np.zeros((n_trials, len(col_names)), dtype=float)
+        for i, row in enumerate(self._trials):
+            for j, col in enumerate(col_names):
+                matrix[i, j] = self._numeric(row, col)
+        return matrix, col_names
+
+    def cue_labels(self) -> list[str]:
+        """Cue column names in cue order (arm-0 column per cue dimension)."""
+        return [cols[0] for cols in self.mapping["cue_columns"][0]]
+
+    def reward_labels(self) -> list[str]:
+        """Reward column names in ``(reward, arm)`` order."""
+        return [
+            col
+            for arm_cols in self.mapping["reward_columns"]
+            for col in arm_cols
+        ]
+
+    def context_shade_ranges(self) -> list[tuple[float, float]]:
+        """Return ``(start, end)`` x-axis ranges where context differs
+        from the first trial.
+
+        Used by plot frontends to draw background shading over
+        context-change epochs.  Returns an empty list if the mapping has
+        no ``context_column`` or if all trials share the first context.
+        """
+        context_col = self.mapping.get("context_column")
+        if not context_col or not self._trials:
+            return []
+        contexts = [row[context_col] for row in self._trials]
+        first = contexts[0]
+        ranges: list[tuple[float, float]] = []
+        n = len(contexts)
+        i = 0
+        while i < n:
+            if contexts[i] != first:
+                start = i
+                while i < n and contexts[i] != first:
+                    i += 1
+                end = i - 1
+                # Trials are 1-based; cell i spans [i - 0.5, i + 0.5].
+                ranges.append((start + 0.5, end + 1.5))
+            else:
+                i += 1
+        return ranges
+
+    # -- frontend: plot methods ------------------------------------------
+
+    def plot_cues_lines(self, *, path=None, **kwargs):
+        """Plot the cue schedule as step-function lines.
+
+        Args:
+            path: If given, save the figure here.
+            **kwargs: Forwarded to :func:`olsl.plotting.plot.lines`.
+
+        Returns:
+            The matplotlib ``Figure``.
+        """
+        from olsl.plotting import plot
+        matrix, labels = self._cue_matrix()
+        return plot.lines(
+            matrix,
+            component_labels=labels,
+            drawstyle="steps-post",
+            shade_ranges=self.context_shade_ranges() or None,
+            path=path,
+            ylabel="Cue schedule",
+            **kwargs,
+        )
+
+    def plot_cues_heatmap(self, *, path=None, **kwargs):
+        """Plot the cue schedule as a heatmap (rows = cues, x = trial).
+
+        Args:
+            path: If given, save the figure here.
+            **kwargs: Forwarded to :func:`olsl.plotting.plot.heatmap`.
+
+        Returns:
+            The matplotlib ``Figure``.
+        """
+        from olsl.plotting import plot
+        matrix, labels = self._cue_matrix()
+        return plot.heatmap(
+            matrix,
+            row_labels=labels,
+            shade_ranges=self.context_shade_ranges() or None,
+            path=path,
+            ylabel="Cue schedule",
+            **kwargs,
+        )
+
+    def plot_reward_lines(self, *, path=None, **kwargs):
+        """Plot the reward schedule as lines (one per reward×arm column).
+
+        Args:
+            path: If given, save the figure here.
+            **kwargs: Forwarded to :func:`olsl.plotting.plot.lines`.
+
+        Returns:
+            The matplotlib ``Figure``.
+        """
+        from olsl.plotting import plot
+        matrix, labels = self._reward_matrix()
+        return plot.lines(
+            matrix,
+            component_labels=labels,
+            shade_ranges=self.context_shade_ranges() or None,
+            path=path,
+            ylabel="Reward schedule",
+            **kwargs,
+        )
+
+    def plot_reward_heatmap(self, *, path=None, **kwargs):
+        """Plot the reward schedule as a heatmap.
+
+        Args:
+            path: If given, save the figure here.
+            **kwargs: Forwarded to :func:`olsl.plotting.plot.heatmap`.
+
+        Returns:
+            The matplotlib ``Figure``.
+        """
+        from olsl.plotting import plot
+        matrix, labels = self._reward_matrix()
+        return plot.heatmap(
+            matrix,
+            row_labels=labels,
+            shade_ranges=self.context_shade_ranges() or None,
+            path=path,
+            ylabel="Reward schedule",
+            **kwargs,
+        )
