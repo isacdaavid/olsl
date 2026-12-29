@@ -102,13 +102,13 @@ def belief_cmap() -> LinearSegmentedColormap:
     )
 
 
-def _draw_lines(ax, values, x_vals, component_labels, colors, drawstyle,
+def _draw_lines(ax, values, x_vals, labels, colors, drawstyle,
                 shade_ranges):
     """Draw one panel of lines on ``ax`` (atomic; no figure/legend/labels)."""
     if shade_ranges:
         for start, end in shade_ranges:
             ax.axvspan(start, end, alpha=0.15, color="gray", zorder=0)
-    for i, (label, color) in enumerate(zip(component_labels, colors)):
+    for i, (label, color) in enumerate(zip(labels, colors)):
         ax.plot(
             x_vals,
             values[:, i],
@@ -123,7 +123,7 @@ def _draw_lines(ax, values, x_vals, component_labels, colors, drawstyle,
 def lines(
     data,
     *,
-    component_labels=None,
+    labels=None,
     x=None,
     xlabel="Trial",
     ylabel="Value",
@@ -143,7 +143,7 @@ def lines(
 
     Args:
         data: ``(n_time, n_components)`` or ``(n_time,)`` array.
-        component_labels: Names for each component. Defaults to
+        labels: Names for each component. Defaults to
             ``Component N``.
         x: Optional 1-D x-coordinates; defaults to ``1..n_time``.
         xlabel, ylabel: Axis labels.
@@ -171,13 +171,13 @@ def lines(
     if n_time == 0 or n_components == 0:
         raise ValueError("data has empty time or component axis")
 
-    if component_labels is None:
-        component_labels = [f"Component {i + 1}" for i in range(n_components)]
+    if labels is None:
+        labels = [f"Component {i + 1}" for i in range(n_components)]
     else:
-        component_labels = list(component_labels)
-        if len(component_labels) != n_components:
+        labels = list(labels)
+        if len(labels) != n_components:
             raise ValueError(
-                f"component_labels has {len(component_labels)} entries; "
+                f"labels has {len(labels)} entries; "
                 f"expected {n_components}"
             )
 
@@ -195,7 +195,7 @@ def lines(
     fig, ax = plt.subplots(figsize=(width, height))
 
     _draw_lines(
-        ax, values, x_vals, component_labels, colors, drawstyle, shade_ranges
+        ax, values, x_vals, labels, colors, drawstyle, shade_ranges
     )
 
     pretty_axes(ax, xlim=xlim, ylim=ylim, xticks=xticks)
@@ -246,7 +246,7 @@ def panel_lines(
         path: If given, save the figure here.
         width: Figure width in inches.
         panel_height: Height of each panel in inches.
-        **line_kwargs: Forwarded to the per-panel draw: ``component_labels``,
+        **line_kwargs: Forwarded to the per-panel draw: ``labels``,
             ``x``, ``xlabel``, ``ylabel``, ``xlim``, ``ylim``, ``xticks``,
             ``drawstyle``, ``shade_ranges``.
 
@@ -281,15 +281,15 @@ def panel_lines(
     xticks = line_kwargs.pop("xticks", None)
     drawstyle = line_kwargs.pop("drawstyle", "default")
     shade_ranges = line_kwargs.pop("shade_ranges", None)
-    component_labels = line_kwargs.pop("component_labels", None)
+    labels = line_kwargs.pop("labels", None)
 
-    if component_labels is None:
-        component_labels = [f"Component {i + 1}" for i in range(n_components)]
+    if labels is None:
+        labels = [f"Component {i + 1}" for i in range(n_components)]
     else:
-        component_labels = list(component_labels)
-        if len(component_labels) != n_components:
+        labels = list(labels)
+        if len(labels) != n_components:
             raise ValueError(
-                f"component_labels has {len(component_labels)} entries; "
+                f"labels has {len(labels)} entries; "
                 f"expected {n_components}"
             )
 
@@ -310,7 +310,7 @@ def panel_lines(
 
     for i, ax in enumerate(axes):
         _draw_lines(
-            ax, values[i], x_vals, component_labels, colors,
+            ax, values[i], x_vals, labels, colors,
             drawstyle, shade_ranges,
         )
         pretty_axes(ax, xlim=xlim, ylim=ylim, xticks=xticks)
@@ -331,7 +331,7 @@ def panel_lines(
         handles = [
             Line2D([], [], color=c, linewidth=LINE_W, alpha=LINE_ALPHA,
                    label=lab)
-            for lab, c in zip(component_labels, colors)
+            for lab, c in zip(labels, colors)
         ]
         ncol = legend_columns or min(n_components, 4)
         fig.legend(
@@ -351,7 +351,7 @@ def panel_lines(
     return fig
 
 
-def _draw_heatmap(ax, values, *, row_labels, cmap, vmin, vmax, xticks,
+def _draw_heatmap(ax, values, *, labels, cmap, vmin, vmax, xticks,
                   shade_ranges):
     """Draw one heatmap panel on ``ax``; return the ``AxesImage``."""
     n_time, n_rows = values.shape
@@ -369,7 +369,7 @@ def _draw_heatmap(ax, values, *, row_labels, cmap, vmin, vmax, xticks,
         for start, end in shade_ranges:
             ax.axvspan(start, end, alpha=0.15, color="gray", zorder=2)
     ax.set_yticks(np.arange(1, n_rows + 1))
-    ax.set_yticklabels(row_labels)
+    ax.set_yticklabels(labels)
     pretty_axes(ax, xticks=xticks)
     return im
 
@@ -377,7 +377,7 @@ def _draw_heatmap(ax, values, *, row_labels, cmap, vmin, vmax, xticks,
 def heatmap(
     data,
     *,
-    row_labels=None,
+    labels=None,
     xlabel="Trial",
     ylabel=None,
     title=None,
@@ -396,7 +396,7 @@ def heatmap(
 
     Args:
         data: ``(n_time, n_rows)`` array.
-        row_labels: Names for each row. Defaults to ``1..n_rows``.
+        labels: Names for each row. Defaults to ``1..n_rows``.
         xlabel, ylabel: Axis labels.
         title: Optional panel title.
         cmap: Matplotlib colormap. If ``None``, uses ``'Blues'`` for
@@ -420,13 +420,13 @@ def heatmap(
     if n_time == 0 or n_rows == 0:
         raise ValueError("data has empty time or row axis")
 
-    if row_labels is None:
-        row_labels = [str(i + 1) for i in range(n_rows)]
+    if labels is None:
+        labels = [str(i + 1) for i in range(n_rows)]
     else:
-        row_labels = list(row_labels)
-        if len(row_labels) != n_rows:
+        labels = list(labels)
+        if len(labels) != n_rows:
             raise ValueError(
-                f"row_labels has {len(row_labels)} entries; expected "
+                f"labels has {len(labels)} entries; expected "
                 f"{n_rows}"
             )
 
@@ -436,7 +436,7 @@ def heatmap(
     fig, ax = plt.subplots(figsize=(width, height))
     im = _draw_heatmap(
         ax, values,
-        row_labels=row_labels, cmap=cmap, vmin=vmin, vmax=vmax,
+        labels=labels, cmap=cmap, vmin=vmin, vmax=vmax,
         xticks=xticks, shade_ranges=shade_ranges,
     )
     ax.set_xlabel(xlabel, fontweight="bold", fontsize=FONT_SIZE_LABEL)
@@ -469,6 +469,11 @@ def panel_heatmap(
     **heatmap_kwargs,
 ):
     """Plot a 3-D array as N paneled heatmap panels sharing time.
+
+    Panels occupy a left column; when ``colorbar=True`` a narrow second
+    gridspec column holds the shared colorbar, so the colorbar can never
+    overlap the panels.  Layout margins are set explicitly rather than
+    via ``tight_layout`` for that reason.
 
     Args:
         data: ``(n_panels, n_time, n_rows)`` array.
@@ -505,7 +510,7 @@ def panel_heatmap(
                 f"{n_panels}"
             )
 
-    row_labels = heatmap_kwargs.pop("row_labels", None)
+    labels = heatmap_kwargs.pop("labels", None)
     xlabel = heatmap_kwargs.pop("xlabel", "Trial")
     ylabel = heatmap_kwargs.pop("ylabel", None)
     cmap = heatmap_kwargs.pop("cmap", None)
@@ -514,13 +519,13 @@ def panel_heatmap(
     xticks = heatmap_kwargs.pop("xticks", None)
     shade_ranges = heatmap_kwargs.pop("shade_ranges", None)
 
-    if row_labels is None:
-        row_labels = [str(i + 1) for i in range(n_rows)]
+    if labels is None:
+        labels = [str(i + 1) for i in range(n_rows)]
     else:
-        row_labels = list(row_labels)
-        if len(row_labels) != n_rows:
+        labels = list(labels)
+        if len(labels) != n_rows:
             raise ValueError(
-                f"row_labels has {len(row_labels)} entries; expected "
+                f"labels has {len(labels)} entries; expected "
                 f"{n_rows}"
             )
 
@@ -531,42 +536,53 @@ def panel_heatmap(
             else "viridis"
         )
 
-    fig, axes = plt.subplots(
-        n_panels, 1,
-        figsize=(width, panel_height * n_panels),
-        sharex=True,
-        squeeze=False,
+    fig = plt.figure(figsize=(width, panel_height * n_panels))
+    ncols = 2 if colorbar else 1
+    width_ratios = (1, 0.035) if colorbar else (1,)
+    grid = fig.add_gridspec(
+        n_panels, ncols,
+        width_ratios=width_ratios,
+        left=0.10,
+        right=0.91 if colorbar else 0.98,
+        bottom=0.12,
+        top=0.88 if title else 0.96,
+        hspace=0.32,
+        wspace=0.08,
     )
-    axes = axes[:, 0]
 
+    axes = []
     im = None
-    for i, ax in enumerate(axes):
+    for i in range(n_panels):
+        ax = fig.add_subplot(grid[i, 0], sharex=axes[0] if axes else None)
+        axes.append(ax)
         im = _draw_heatmap(
             ax, values[i],
-            row_labels=row_labels, cmap=cmap, vmin=vmin, vmax=vmax,
+            labels=labels, cmap=cmap, vmin=vmin, vmax=vmax,
             xticks=xticks, shade_ranges=shade_ranges,
         )
         ax.set_title(
             panel_labels[i], loc="left",
             fontweight="bold", fontsize=FONT_SIZE_LABEL * 0.7,
         )
+        if i < n_panels - 1:
+            ax.tick_params(labelbottom=False)
 
     axes[-1].set_xlabel(xlabel, fontweight="bold", fontsize=FONT_SIZE_LABEL)
     if ylabel:
         fig.supylabel(ylabel, fontweight="bold", fontsize=FONT_SIZE_LABEL)
-
     if title:
         fig.suptitle(
-            title, fontweight="bold", fontsize=FONT_SIZE_LABEL, y=0.995
+            title, fontweight="bold", fontsize=FONT_SIZE_LABEL, y=0.98
         )
 
     if colorbar and im is not None:
-        cbar = fig.colorbar(im, ax=list(axes), fraction=0.025, pad=0.02)
+        cbar_ax = fig.add_subplot(grid[:, 1])
+        cbar = fig.colorbar(im, cax=cbar_ax)
         cbar.set_label(
             colorbar_label, fontweight="bold", fontsize=FONT_SIZE_LABEL
         )
+        cbar.ax.tick_params(labelsize=FONT_SIZE_LABEL * 0.7)
 
-    fig.tight_layout()
     _maybe_save(fig, path)
     return fig
 
@@ -574,7 +590,7 @@ def panel_heatmap(
 def stacked(
     data,
     *,
-    component_labels=None,
+    labels=None,
     x=None,
     xlabel="Trial",
     ylabel="Value",
@@ -599,7 +615,7 @@ def stacked(
 
     Args:
         data: ``(n_time, n_components)`` non-negative array.
-        component_labels: Names for each component. Defaults to
+        labels: Names for each component. Defaults to
             ``Component N``.
         x: Optional 1-D x-coordinates; defaults to ``1..n_time``.
         xlabel, ylabel: Axis labels.
@@ -633,13 +649,13 @@ def stacked(
     if np.any(values < 0):
         raise ValueError("stack plot requires non-negative data")
 
-    if component_labels is None:
-        component_labels = [f"Component {i + 1}" for i in range(n_components)]
+    if labels is None:
+        labels = [f"Component {i + 1}" for i in range(n_components)]
     else:
-        component_labels = list(component_labels)
-        if len(component_labels) != n_components:
+        labels = list(labels)
+        if len(labels) != n_components:
             raise ValueError(
-                f"component_labels has {len(component_labels)} entries; "
+                f"labels has {len(labels)} entries; "
                 f"expected {n_components}"
             )
 
@@ -665,7 +681,7 @@ def stacked(
     ax.stackplot(
         x_vals,
         values.T,
-        labels=component_labels,
+        labels=labels,
         colors=colors,
         alpha=alpha,
     )

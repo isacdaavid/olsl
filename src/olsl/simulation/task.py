@@ -545,87 +545,70 @@ class Task:
 
     # -- frontend: plot methods ------------------------------------------
 
-    def plot_cues_lines(self, *, path=None, **kwargs):
-        """Plot the cue schedule as step-function lines.
+    def plot_cues(
+        self, *, backend=None, labels=None, path=None, **kwargs,
+    ):
+        """Plot the cue schedule.
+
+        The ``(n_trials, n_cues)`` matrix from :meth:`_cue_matrix` is
+        passed to ``backend``; context shading from
+        :meth:`context_shade_ranges` is applied by default.
 
         Args:
+            backend: Plotting function. Defaults to
+                ``olsl.plotting.plot.heatmap``. When ``plot.lines`` is
+                supplied, a ``steps-post`` drawstyle is applied by
+                default because cue presence is a binary schedule.
+            labels: Override cue labels (defaults to the cue column
+                names from ``cue_columns``).
             path: If given, save the figure here.
-            **kwargs: Forwarded to :func:`olsl.plotting.plot.lines`.
+            **kwargs: Forwarded to the backend.
 
         Returns:
             The matplotlib ``Figure``.
         """
         from olsl.plotting import plot
-        matrix, labels = self._cue_matrix()
-        return plot.lines(
-            matrix,
-            component_labels=labels,
-            drawstyle="steps-post",
-            shade_ranges=self.context_shade_ranges() or None,
-            path=path,
-            ylabel="Cue schedule",
-            **kwargs,
-        )
+        if backend is None:
+            backend = plot.heatmap
+        matrix, cue_labels = self._cue_matrix()
+        if labels is None:
+            labels = cue_labels
+        kwargs.setdefault("labels", labels)
+        kwargs.setdefault("shade_ranges", self.context_shade_ranges() or None)
+        kwargs.setdefault("path", path)
+        kwargs.setdefault("ylabel", "Cue schedule")
+        if backend is plot.lines:
+            kwargs.setdefault("drawstyle", "steps-post")
+        return backend(matrix, **kwargs)
 
-    def plot_cues_heatmap(self, *, path=None, **kwargs):
-        """Plot the cue schedule as a heatmap (rows = cues, x = trial).
+    def plot_reward(
+        self, *, backend=None, labels=None, path=None, **kwargs,
+    ):
+        """Plot the reward schedule.
+
+        The ``(n_trials, R*A)`` matrix from :meth:`_reward_matrix` is
+        passed to ``backend``; context shading from
+        :meth:`context_shade_ranges` is applied by default.
 
         Args:
+            backend: Plotting function. Defaults to
+                ``olsl.plotting.plot.heatmap``.
+            labels: Override reward labels (defaults to the reward
+                column names from ``reward_columns``).
             path: If given, save the figure here.
-            **kwargs: Forwarded to :func:`olsl.plotting.plot.heatmap`.
+            **kwargs: Forwarded to the backend.
 
         Returns:
             The matplotlib ``Figure``.
         """
         from olsl.plotting import plot
-        matrix, labels = self._cue_matrix()
-        return plot.heatmap(
-            matrix,
-            row_labels=labels,
-            shade_ranges=self.context_shade_ranges() or None,
-            path=path,
-            ylabel="Cue schedule",
-            **kwargs,
-        )
-
-    def plot_reward_lines(self, *, path=None, **kwargs):
-        """Plot the reward schedule as lines (one per reward×arm column).
-
-        Args:
-            path: If given, save the figure here.
-            **kwargs: Forwarded to :func:`olsl.plotting.plot.lines`.
-
-        Returns:
-            The matplotlib ``Figure``.
-        """
-        from olsl.plotting import plot
-        matrix, labels = self._reward_matrix()
-        return plot.lines(
-            matrix,
-            component_labels=labels,
-            shade_ranges=self.context_shade_ranges() or None,
-            path=path,
-            ylabel="Reward schedule",
-            **kwargs,
-        )
-
-    def plot_reward_heatmap(self, *, path=None, **kwargs):
-        """Plot the reward schedule as a heatmap.
-
-        Args:
-            path: If given, save the figure here.
-            **kwargs: Forwarded to :func:`olsl.plotting.plot.heatmap`.
-
-        Returns:
-            The matplotlib ``Figure``.
-        """
-        from olsl.plotting import plot
-        matrix, labels = self._reward_matrix()
-        return plot.heatmap(
-            matrix,
-            row_labels=labels,
-            shade_ranges=self.context_shade_ranges() or None,
-            path=path,
-            ylabel="Reward schedule",
-            **kwargs,
-        )
+        if backend is None:
+            backend = plot.heatmap
+        matrix, reward_labels = self._reward_matrix()
+        if labels is None:
+            labels = reward_labels
+        kwargs.setdefault("labels", labels)
+        kwargs.setdefault("shade_ranges", self.context_shade_ranges() or None)
+        kwargs.setdefault("path", path)
+        kwargs.setdefault("ylabel", "Reward schedule")
+        return backend(matrix, **kwargs)
